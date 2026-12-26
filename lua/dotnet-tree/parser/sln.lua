@@ -1,3 +1,5 @@
+local snapshot = require("dotnet-tree.snapshot")
+
 local M = {}
 
 local cache = {}
@@ -20,13 +22,12 @@ local PROJECT_TYPES = {
 
 function M.parse(sln_path)
   sln_path = vim.fs.normalize(sln_path)
-  local stat = vim.uv.fs_stat(sln_path)
-  if not stat then
+  local stamp = snapshot.stamp(sln_path)
+  if not stamp then
     return nil, "cannot stat " .. sln_path
   end
-  local mtime = stat.mtime.sec
   local cached = cache[sln_path]
-  if cached and cached.mtime == mtime then
+  if cached and cached.stamp == stamp then
     return cached.data
   end
 
@@ -97,7 +98,7 @@ function M.parse(sln_path)
     projects = projects,
     by_guid = by_guid,
   }
-  cache[sln_path] = { mtime = mtime, data = result }
+  cache[sln_path] = { stamp = stamp, data = result }
   return result
 end
 

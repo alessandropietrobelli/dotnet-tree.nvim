@@ -9,8 +9,9 @@
 --   was written              when the status changed
 --   a new file was written   rebuild, so it shows up
 --   under a project
---   focus back, a terminal   ask git again in the background: a commit or a
---   closed (lazygit)         checkout done outside may have changed it (#61)
+--   focus back, a terminal   compare the disk with what the tree was built
+--   closed (lazygit), a      from; rebuild when it changed (#52), otherwise
+--   shell command run        ask git again in the background (#61)
 --
 -- neo-tree is required lazily, so this module can be tested without it.
 local M = {}
@@ -32,20 +33,58 @@ local function guarded(what, fn)
   end
 end
 
---- Walk and parse again, keeping the focus where it was: neo-tree's refresh
---- may move it into the tree window.
-function M.rebuild()
+-- Whether a tree is on screen in the current tab, the only place neo-tree
+-- renders one.
+local function is_shown(state)
+  if state.tabid and state.tabid ~= vim.api.nvim_get_current_tabpage() then
+    return false
+  end
+  local ok, renderer = pcall(require, "neo-tree.ui.renderer")
+  return not ok or renderer.window_exists(state)
+end
+
+local rebuilding = false
+
+--- Whether the build in progress was started here, by an event, and not by
+--- the user.
+---@return boolean
+function M.is_rebuilding()
+  return rebuilding
+end
+
+-- Walk and parse again for the trees shown in this tab, keeping the focus
+-- where it was: neo-tree's refresh may move it into the tree window.
+local function rebuild_shown()
   local mgr = manager()
   if not mgr then
     return
   end
   local prev_win = vim.api.nvim_get_current_win()
+  rebuilding = true
   guarded("rebuilding the tree", function()
     mgr.refresh(SOURCE)
   end)
+  rebuilding = false
   if vim.api.nvim_win_is_valid(prev_win) then
     pcall(vim.api.nvim_set_current_win, prev_win)
   end
+end
+
+--- Rebuild the trees shown in this tab now, and those in other tabs when their
+--- tab is entered.
+function M.rebuild()
+  local mgr = manager()
+  if not mgr then
+    return
+  end
+  rebuild_shown()
+  guarded("marking the other tabs", function()
+    mgr._for_each_state(SOURCE, function(state)
+      if state.tabid and state.tabid ~= vim.api.nvim_get_current_tabpage() then
+        state.dotnet_stale = true
+      end
+    end)
+  end)
 end
 
 --- Render the nodes the tree already has, so components read their data again.
@@ -153,24 +192,156 @@ function M.on_write(path)
   end
 end
 
---- Ask git again for every open tree's solution, rebuilding only the ones
---- whose status changed: the repository may have changed outside Neovim (a
---- commit in another terminal, lazygit in a float).
+--- Milliseconds without a change on disk before it is taken as finished.
+M.settle_ms = 300
+
+-- How often a check in progress may rebuild before it gives up, until the
+-- next event: something keeps writing files where the tree lists them.
+local MAX_REBUILDS = 4
+
+---@class DotnetTreeCheck
+---@field settle integer milliseconds the disk has to stay still before a rebuild
+---@field rebuilds integer done so far
+---@field seen string|nil the changes found last time
+---@field since integer|nil when changes were first found, since the last rebuild
+
+-- The check in progress. An event starts a new one in its place: whatever the
+-- old one had found still differs from the snapshot.
+---@type DotnetTreeCheck|nil
+local current_check = nil
+
+---@param check DotnetTreeCheck
+local function run_check(check)
+  local mgr = manager()
+  if not mgr then
+    return
+  end
+  local states, changes, roots = {}, {}, {}
+  mgr._for_each_state(SOURCE, function(state)
+    -- One that found nothing to open has no solution, but may find one now
+    if is_shown(state) then
+      table.insert(states, state)
+      local diff = state.dotnet_snapshot and require("dotnet-tree.snapshot").diff(state.dotnet_snapshot)
+      if diff then
+        table.insert(changes, diff)
+      end
+      if state.dotnet_index and state.dotnet_sln then
+        roots[require("dotnet-tree.parser.solution").dir(state.dotnet_sln)] = true
+      end
+    end
+  end)
+
+  if #changes == 0 then
+    current_check = nil
+    for _, state in ipairs(states) do
+      state.dotnet_unchecked = nil
+    end
+    -- A rebuild asks git itself.
+    if check.rebuilds == 0 then
+      for sln_dir in pairs(roots) do
+        M.git(sln_dir)
+      end
+    end
+    return
+  end
+
+  local now = vim.uv.hrtime() / 1e6
+  local seen = table.concat(changes, "\n")
+  check.since = check.since or now
+  if seen ~= check.seen and now - check.since < 16 * check.settle then
+    check.seen = seen
+    return true
+  end
+
+  local before = vim.tbl_map(function(state)
+    return state.dotnet_snapshot
+  end, states)
+  rebuild_shown()
+  check.rebuilds = check.rebuilds + 1
+  for i, state in ipairs(states) do
+    if state.dotnet_snapshot == before[i] then
+      -- The rebuild failed, and was reported: trying again would fail again.
+      current_check = nil
+      return
+    end
+  end
+  if check.rebuilds == MAX_REBUILDS then
+    current_check = nil
+    return
+  end
+  -- Look once more: a checkout may only have paused, or still be filling a
+  -- folder that was not watched before the rebuild. If so, be more patient.
+  check.settle = 4 * check.settle
+  check.seen, check.since = nil, nil
+  return true
+end
+
+---@param check DotnetTreeCheck
+local function schedule_check(check)
+  vim.defer_fn(function()
+    if check ~= current_check then
+      return
+    end
+    local ok, again = pcall(run_check, check)
+    if not ok then
+      current_check = nil
+      require("dotnet-tree.git").warn_once("refresh-check", "looking for changes failed: " .. tostring(again))
+    elseif again then
+      schedule_check(check)
+    end
+  end, check.settle)
+end
+
+--- Something ran outside this Neovim's buffers: a commit in another terminal,
+--- a checkout in a lazygit float, `:!dotnet new`. Once the disk is still,
+--- rebuild the trees shown in this tab if what they were built from changed;
+--- otherwise ask git, rebuilding only when the status changed. Trees in other
+--- tabs are looked at when their tab is entered, and a closed one is built
+--- again when it opens.
 function M.on_outside_change()
   local mgr = manager()
   if not mgr then
     return
   end
-  local roots = {}
-  guarded("checking git status", function()
+  local any_shown = false
+  guarded("looking for changes", function()
     mgr._for_each_state(SOURCE, function(state)
-      if state.dotnet_sln and state.dotnet_index then
-        roots[require("dotnet-tree.parser.solution").dir(state.dotnet_sln)] = true
+      state.dotnet_unchecked = true
+      any_shown = any_shown or is_shown(state)
+    end)
+  end)
+  if any_shown then
+    current_check = { settle = M.settle_ms, rebuilds = 0 }
+    schedule_check(current_check)
+  end
+end
+
+--- Whether a check is in progress, for tests.
+---@return boolean
+function M._checking()
+  return current_check ~= nil
+end
+
+--- A tab was entered: catch up with what its tree missed.
+function M.on_tab_enter()
+  local mgr = manager()
+  if not mgr then
+    return
+  end
+  local stale, unchecked = false, false
+  guarded("updating the tree of this tab", function()
+    mgr._for_each_state(SOURCE, function(state)
+      if is_shown(state) then
+        stale = stale or state.dotnet_stale == true
+        unchecked = unchecked or state.dotnet_unchecked == true
       end
     end)
   end)
-  for sln_dir in pairs(roots) do
-    M.git(sln_dir)
+  if stale then
+    rebuild_shown()
+  end
+  if unchecked then
+    M.on_outside_change()
   end
 end
 

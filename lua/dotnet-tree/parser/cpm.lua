@@ -17,6 +17,7 @@
 -- imports is taken to come first, which is where the documented pattern puts
 -- it.
 local props = require("dotnet-tree.parser.props")
+local snapshot = require("dotnet-tree.snapshot")
 local xml = require("dotnet-tree.parser.xml")
 
 local M = {}
@@ -31,17 +32,16 @@ function M.invalidate(path)
   end
 end
 
--- One props file, parsed once per (path, mtime): its PackageVersion entries in
+-- One props file, parsed once per (path, stamp): its PackageVersion entries in
 -- document order, and whether it chains to the file above.
 local function read(props_path)
   props_path = vim.fs.normalize(props_path)
-  local stat = vim.uv.fs_stat(props_path)
-  if not stat then
+  local stamp = snapshot.stamp(props_path)
+  if not stamp then
     return nil
   end
-  local mtime = stat.mtime.sec
   local cached = cache[props_path]
-  if cached and cached.mtime == mtime then
+  if cached and cached.stamp == stamp then
     return cached
   end
 
@@ -71,7 +71,7 @@ local function read(props_path)
   end
 
   cached = {
-    mtime = mtime,
+    stamp = stamp,
     entries = entries,
     imports_above = props.imports_file_above(root, "Directory.Packages.props"),
   }

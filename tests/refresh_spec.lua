@@ -124,7 +124,9 @@ describe("refresh", function()
     table.insert(states, { name = "dotnet-tree", dotnet_sln = "/repo/App.sln", dotnet_index = INDEX })
     table.insert(states, { name = "dotnet-tree", dotnet_sln = "/other/Other.slnx", dotnet_index = {} })
     table.insert(states, { name = "dotnet-tree", dotnet_sln = "/third/Third.sln" }) -- not built yet
+    refresh.settle_ms = 10
     refresh.on_outside_change()
+    settle()
     table.sort(calls.fetch)
     assert.are.same({ "/other", "/repo" }, calls.fetch)
     assert.are.equal(0, calls.rebuild)
@@ -181,7 +183,7 @@ describe("refresh wiring", function()
         calls.outside = calls.outside + 1
       end,
     }
-    for _, name in ipairs({ "solution", "csproj", "cpm" }) do
+    for _, name in ipairs({ "solution", "csproj", "cpm", "props" }) do
       package.loaded["dotnet-tree.parser." .. name] = {
         invalidate = function(path)
           table.insert(calls.invalidated, name .. " " .. (path and vim.fs.basename(path) or "*"))
@@ -205,6 +207,7 @@ describe("refresh wiring", function()
     end
     package.loaded["dotnet-tree.parser.csproj"] = nil
     package.loaded["dotnet-tree.parser.cpm"] = nil
+    package.loaded["dotnet-tree.parser.props"] = nil
   end)
 
   it("redraws, once per burst, when diagnostics change", function()
@@ -221,12 +224,14 @@ describe("refresh wiring", function()
     assert.are.equal(0, calls.rebuild)
   end)
 
-  it("asks git again on focus, when a terminal closes and after fugitive", function()
+  it("looks again on focus, on resume, after a terminal, a shell command and fugitive", function()
     vim.api.nvim_exec_autocmds("FocusGained", {})
+    vim.api.nvim_exec_autocmds("VimResume", {})
+    vim.cmd("silent !true")
     -- `data` as Neovim passes it: its own TermClose handler reads it.
     vim.api.nvim_exec_autocmds("TermClose", { data = { status = 0 } })
     vim.api.nvim_exec_autocmds("User", { pattern = "FugitiveChanged" })
-    assert.are.equal(3, calls.outside)
+    assert.are.equal(5, calls.outside)
     assert.are.equal(0, calls.rebuild)
   end)
 
@@ -243,7 +248,8 @@ describe("refresh wiring", function()
     write("src/Lib/Lib.fsproj")
     write("src/Old/Old.vbproj")
     write("Directory.Packages.props")
-    assert.are.equal(6, calls.rebuild)
+    write("Directory.Build.props")
+    assert.are.equal(7, calls.rebuild)
     assert.are.same({}, calls.written)
     assert.are.same({
       "solution App.sln",
@@ -254,6 +260,7 @@ describe("refresh wiring", function()
       "csproj Lib.fsproj",
       "csproj Old.vbproj",
       "cpm Directory.Packages.props",
+      "props Directory.Build.props",
     }, calls.invalidated)
   end)
 end)
@@ -270,11 +277,17 @@ describe("refresh after navigate", function()
     package.loaded["dotnet-tree"] = nil
     package.loaded["dotnet-tree.refresh"] = nil
     require("dotnet-tree.git").reset()
+    package.loaded["neo-tree.ui.renderer"].window_exists = function()
+      return true
+    end
     state = { path = FIXTURES, dotnet_sln = FIXTURES .. "/Sample.slnx" }
     package.loaded["neo-tree.sources.manager"] = {
       refresh = function()
         rebuilds = rebuilds + 1
         require("dotnet-tree").navigate(state, state.path)
+      end,
+      _for_each_state = function(_, action)
+        action(state)
       end,
     }
   end)

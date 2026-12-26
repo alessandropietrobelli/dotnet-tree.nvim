@@ -15,6 +15,7 @@
 -- <Folder> (or sit at solution root). We reconstruct the folder tree from the
 -- Name paths and attach projects/files to the nearest enclosing folder.
 
+local snapshot = require("dotnet-tree.snapshot")
 local xml = require("dotnet-tree.parser.xml")
 
 local M = {}
@@ -115,13 +116,12 @@ end
 
 function M.parse(slnx_path)
   slnx_path = vim.fs.normalize(slnx_path)
-  local stat = vim.uv.fs_stat(slnx_path)
-  if not stat then
+  local stamp = snapshot.stamp(slnx_path)
+  if not stamp then
     return nil, "cannot stat " .. slnx_path
   end
-  local mtime = stat.mtime.sec
   local cached = cache[slnx_path]
-  if cached and cached.mtime == mtime then
+  if cached and cached.stamp == stamp then
     return cached.data
   end
 
@@ -245,7 +245,7 @@ function M.parse(slnx_path)
     projects = projects,
     by_guid = by_guid,
   }
-  cache[slnx_path] = { mtime = mtime, data = result }
+  cache[slnx_path] = { stamp = stamp, data = result }
   return result
 end
 

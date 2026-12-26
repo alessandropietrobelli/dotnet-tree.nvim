@@ -175,6 +175,8 @@ function M.setup(config, _)
         require("dotnet-tree.parser.csproj").invalidate()
       elseif path:match("Directory%.Packages%.props$") then
         require("dotnet-tree.parser.cpm").invalidate(path)
+      elseif path:match("Directory%.Build%.props$") then
+        require("dotnet-tree.parser.props").invalidate(path)
       elseif path:match("%.[cfv][sb]?proj$") then
         require("dotnet-tree.parser.csproj").invalidate(path)
       else
@@ -186,10 +188,11 @@ function M.setup(config, _)
     end,
   })
 
-  -- A commit, a checkout or a stash done outside Neovim changes the markers
-  -- without any write here: back from another terminal, or out of a terminal
-  -- buffer such as lazygit, ask git again (#61). Fugitive says so itself.
-  vim.api.nvim_create_autocmd({ "FocusGained", "TermClose" }, {
+  -- A commit, a checkout or a `dotnet new` done outside Neovim changes files
+  -- and markers without any write here: look again when back from another
+  -- terminal or from a suspend, out of a terminal buffer such as lazygit, and
+  -- after `:!` (#52, #61). Fugitive says so itself.
+  vim.api.nvim_create_autocmd({ "FocusGained", "VimResume", "TermClose", "ShellCmdPost" }, {
     group = group,
     callback = function()
       refresh.on_outside_change()
@@ -203,6 +206,13 @@ function M.setup(config, _)
     end,
   })
 
+  vim.api.nvim_create_autocmd("TabEnter", {
+    group = group,
+    callback = function()
+      refresh.on_tab_enter()
+    end,
+  })
+
   -- nuget.nvim changes projects with dotnet, outside any buffer: BufWritePost never sees it
   require("dotnet-tree.nuget").watch(group, refresh.rebuild)
 end
@@ -212,8 +222,20 @@ function M.navigate(state, path, path_to_reveal, callback, async)
   state.path = state.path or vim.fn.getcwd()
 
   local gone = resolve(state)
-  local tree = require("dotnet-tree.tree")
-  local items, err = tree.build(state.dotnet_sln)
+  local items, err
+  local snapshot = require("dotnet-tree.snapshot")
+  -- Kept when the build fails too, so that the solution coming back is noticed
+  state.dotnet_snapshot = snapshot.record(function()
+    local dirs
+    if state.dotnet_lost then
+      snapshot.stamp(state.dotnet_lost.sln)
+    end
+    items, err, dirs = require("dotnet-tree.tree").build(state.dotnet_sln)
+    return dirs
+  end)
+  -- neo-tree does not render in a tab that is not current. Its own
+  -- `state.dirty` is left set, so `:Neotree` always builds again.
+  state.dotnet_stale = state.tabid ~= nil and state.tabid ~= vim.api.nvim_get_current_tabpage()
   if not items then
     -- Nothing is shown, so no event is to look anything up in the old tree
     state.dotnet_index = nil
@@ -223,7 +245,12 @@ function M.navigate(state, path, path_to_reveal, callback, async)
       level = vim.log.levels.WARN
       state.dotnet_sln = nil
     end
-    vim.notify("[dotnet-tree] " .. tostring(err), level)
+    -- Said again to whoever asks, not at every rebuild an event starts
+    local message = "[dotnet-tree] " .. tostring(err)
+    if message ~= state.dotnet_failure or not require("dotnet-tree.refresh").is_rebuilding() then
+      vim.notify(message, level)
+    end
+    state.dotnet_failure = message
     renderer.show_nodes({}, state)
     if callback then
       callback()
@@ -231,6 +258,7 @@ function M.navigate(state, path, path_to_reveal, callback, async)
     return
   end
 
+  state.dotnet_failure = nil
   if gone and gone ~= state.dotnet_sln then
     local message = "[dotnet-tree] %s is gone: showing %s"
     vim.notify(message:format(gone, state.dotnet_sln), vim.log.levels.WARN)
@@ -238,7 +266,9 @@ function M.navigate(state, path, path_to_reveal, callback, async)
 
   local reveal = require("dotnet-tree.reveal")
   state.dotnet_index = reveal.index(items)
+  local restore_view = reveal.save_view(state)
   renderer.show_nodes(items, state)
+  restore_view()
   -- The build painted the git status known before it; ask for the current one.
   require("dotnet-tree.refresh").git(require("dotnet-tree.parser.solution").dir(state.dotnet_sln))
 

@@ -16,10 +16,21 @@ mappings may land in a minor release; they will always be listed here.
   under a solution named after the directory, and everything on a project works as usual. `,B`
   and `,C` work when there is one project; removing a project, solution folders and solution
   items need a solution file. `,s` offers the solutions found further down, and the way back to
-  the projects, and a solution created in the directory takes over on the next refresh. The
-  search skips `bin`, `obj`, `node_modules` and dot directories, follows no symlink, stops at 8
-  levels or 5,000 directories, and does not run in the home directory or at the root of the disk
+  the projects, and a solution created in the directory takes over. The search skips `bin`,
+  `obj`, `node_modules` and dot directories, follows no symlink, stops at 8 levels or 5,000
+  directories, and does not run in the home directory or at the root of the disk
   ([#53](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/53))
+- **The tree notices changes made outside Neovim**: a `git checkout`, a
+  `dotnet new`, files created, deleted or renamed by another program. When
+  Neovim gets the focus back or resumes, a terminal closes or a `:!` command
+  ends, it compares the disk with what it was built from and is rebuilt if
+  that changed, once the changes have stopped. Open folders, the node under the
+  cursor and the scroll position stay. `R` was needed before, also after
+  switching between two clean branches. Without a solution file, a new project
+  or solution shows up the same way
+  ([#52](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/52))
+- Saving `Directory.Build.props` rebuilds the tree, as saving
+  `Directory.Packages.props` does
 
 ### Fixed
 
@@ -27,6 +38,10 @@ mappings may land in a minor release; they will always be listed here.
   it, or a `.sln` migrated to `.slnx`, `R` and even reopening the tree only repeated
   `cannot stat`. The tree now says so and shows another solution of the directory, or its
   projects, and goes back when the file does
+- A project, solution or props file that another program changes twice within
+  one second is read again: the second change used to be missed
+- A tree open in another tab is brought up to date when its tab is entered,
+  instead of staying as it was until `R`
 - **Neovim 0.10 is the oldest version supported**, and the README, the help and
   `:checkhealth` say so: they said 0.9, where the tree could not open. On 0.10
   itself, commands that open a terminal without a folder of their own, such as

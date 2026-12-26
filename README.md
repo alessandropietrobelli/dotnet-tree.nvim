@@ -74,9 +74,10 @@ This source renders that graph.
   on every buffer switch without leaving the editor, as the filesystem source does. Folders
   you open or close yourself are left alone
 - **Auto refresh** without stalling the editor: diagnostics redraw the tree, writing a
-  project, solution or `Directory.Packages.props` rebuilds it, writing a new file in a project
-  adds it, and git status is read in the background, also after a commit or checkout done
-  outside Neovim
+  project, solution, `Directory.Build.props` or `Directory.Packages.props` rebuilds it, writing a
+  new file in a project adds it, and git status is read in the background. Changes made outside
+  Neovim — a checkout, a `dotnet new`, a commit — show when Neovim gets the focus back, a terminal
+  closes or a `:!` command ends
 - **Works with [nuget.nvim](https://github.com/alessandropietrobelli/nuget.nvim)** when it is
   installed: `,a` or `a` on a project's Packages opens its window to search and install, with that
   project picked; `a` on a package opens it on that package — versions per project, updates,
@@ -184,10 +185,11 @@ follows no symlink. It stops 8 directories deep or after 5,000 directories, and 
 not run in the home directory or at the root of the disk. `:checkhealth dotnet-tree` names a
 directory it could not read.
 
-Nothing about this is remembered: a solution file created in the directory is used from the next
-refresh (`R`). Solutions in subdirectories are offered by `,s`, and the one picked there is
-remembered for the working directory like any other; the same list has `Projects under <dir>/
-(no solution)`, which goes back to the projects and forgets it.
+Nothing about this is remembered: a solution file created in the directory is used as soon as the
+tree is rebuilt, by itself when Neovim gets the focus back, or with `R`. Solutions in
+subdirectories are offered by `,s`, and the one picked there is remembered for the working
+directory like any other; the same list has `Projects under <dir>/ (no solution)`, which goes back
+to the projects and forgets it.
 
 When the solution file shown goes away, after a checkout for example, the tree says so and shows
 another solution of the directory, or the projects. It goes back when the file does.

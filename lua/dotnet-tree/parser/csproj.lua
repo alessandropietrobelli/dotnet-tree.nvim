@@ -1,4 +1,5 @@
 local props = require("dotnet-tree.parser.props")
+local snapshot = require("dotnet-tree.snapshot")
 local xml = require("dotnet-tree.parser.xml")
 
 local M = {}
@@ -109,11 +110,10 @@ end
 
 function M.parse(csproj_path)
   csproj_path = vim.fs.normalize(csproj_path)
-  local stat = vim.uv.fs_stat(csproj_path)
-  if not stat then
+  local stamp = snapshot.stamp(csproj_path)
+  if not stamp then
     return nil
   end
-  local mtime = stat.mtime.sec
   local dir = vim.fn.fnamemodify(csproj_path, ":h")
 
   -- A project that declares no framework of its own inherits it from the
@@ -121,7 +121,7 @@ function M.parse(csproj_path)
   -- every props file that was read is unchanged too -- and while they are
   -- still the same files: a props file added in a closer directory takes over,
   -- and one that chains upward (#30) makes the file above it load-bearing as
-  -- well. `props_stamp` covers the whole chain, which one path and one mtime
+  -- well. `props_stamp` covers the whole chain, which one path and one stamp
   -- could not.
   local inherited, frameworks_stamp = props.inherited_frameworks(dir)
   -- RootNamespace can come from further up the chain than the frameworks do,
@@ -130,7 +130,7 @@ function M.parse(csproj_path)
   local props_stamp = (frameworks_stamp or "") .. "#" .. namespace_stamp
 
   local cached = cache[csproj_path]
-  if cached and cached.mtime == mtime and cached.props_stamp == props_stamp then
+  if cached and cached.stamp == stamp and cached.props_stamp == props_stamp then
     return cached.data
   end
 
@@ -228,7 +228,7 @@ function M.parse(csproj_path)
     result.is_test_project = references_test_sdk(result.packages)
   end
 
-  cache[csproj_path] = { mtime = mtime, props_stamp = props_stamp, data = result }
+  cache[csproj_path] = { stamp = stamp, props_stamp = props_stamp, data = result }
   return result
 end
 
