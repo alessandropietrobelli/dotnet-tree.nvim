@@ -63,6 +63,8 @@ jobs:
                   'dotnet-tree.health',
                   'dotnet-tree.store',
                   'dotnet-tree.nuget',
+                  'dotnet-tree.namespace_edit',
+                  'dotnet-tree.namespace_move',
                   'dotnet-tree.git',
                   'dotnet-tree.tree',
                   'dotnet-tree.project_files',
