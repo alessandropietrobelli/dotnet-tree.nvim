@@ -150,7 +150,8 @@ function M.open(cmd, label, cwd)
     if vim.fn.has("nvim-0.11") == 1 then
       return vim.fn.jobstart(cmd, { term = true, cwd = cwd })
     end
-    return vim.fn.termopen(cmd, { cwd = cwd })
+    -- An empty Lua table would reach termopen as a list, which it refuses
+    return vim.fn.termopen(cmd, cwd and { cwd = cwd } or vim.empty_dict())
   end)
   if not ok or job <= 0 then
     pcall(vim.api.nvim_win_close, win, true)

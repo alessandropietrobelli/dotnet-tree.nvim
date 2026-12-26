@@ -732,6 +732,12 @@ describe("parser.launch_settings", function()
 end)
 
 describe("parser.solution", function()
+  it("gives the directory of the open solution, normalized", function()
+    assert.are.equal("/repo/src", solution.dir("/repo/src/App.slnx"))
+    assert.are.equal("/repo/src", solution.dir("/repo//src/App.sln"))
+    assert.are.equal("/", solution.dir("/App.sln"))
+  end)
+
   before_each(function()
     solution.invalidate()
   end)

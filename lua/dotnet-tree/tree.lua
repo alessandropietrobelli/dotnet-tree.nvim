@@ -1,61 +1,12 @@
 local sln_parser = require("dotnet-tree.parser.solution")
 local csproj_parser = require("dotnet-tree.parser.csproj")
 local cpm_parser = require("dotnet-tree.parser.cpm")
+local project_files = require("dotnet-tree.project_files")
 
 local M = {}
 
-local IGNORED_DIRS = { bin = true, obj = true, [".vs"] = true, [".git"] = true, node_modules = true }
-
-local function walk_dir(dir, id_prefix)
-  local items = {}
-  local handle = vim.uv.fs_scandir(dir)
-  if not handle then
-    return items
-  end
-
-  local entries = {}
-  while true do
-    local name, ftype = vim.uv.fs_scandir_next(handle)
-    if not name then
-      break
-    end
-    if not IGNORED_DIRS[name] then
-      table.insert(entries, { name = name, type = ftype })
-    end
-  end
-
-  table.sort(entries, function(a, b)
-    if a.type ~= b.type then
-      return a.type == "directory"
-    end
-    return a.name:lower() < b.name:lower()
-  end)
-
-  for _, e in ipairs(entries) do
-    local path = dir .. "/" .. e.name
-    if e.type == "directory" then
-      table.insert(items, {
-        id = id_prefix .. ":dir:" .. path,
-        name = e.name,
-        type = "directory",
-        path = path,
-        extra = { kind = "folder" },
-        children = walk_dir(path, id_prefix),
-      })
-    else
-      table.insert(items, {
-        id = id_prefix .. ":file:" .. path,
-        name = e.name,
-        type = "file",
-        path = path,
-        extra = { kind = "file" },
-      })
-    end
-  end
-  return items
-end
-
-local function build_project_node(proj)
+-- `dirs` collects, as a set, the directories read to build the nodes.
+local function build_project_node(proj, dirs)
   local children = {}
   local csproj = proj.path and csproj_parser.parse(proj.path) or nil
 
@@ -151,14 +102,10 @@ local function build_project_node(proj)
       })
     end
 
-    local file_items = walk_dir(csproj.dir, "dotnet:proj:" .. proj.guid)
-    for i = #file_items, 1, -1 do
-      if file_items[i].path == proj.path then
-        table.remove(file_items, i)
-      end
-    end
-    for _, item in ipairs(file_items) do
-      table.insert(children, item)
+    local file_nodes, read = project_files.build(proj, csproj)
+    vim.list_extend(children, file_nodes)
+    for _, dir in ipairs(read) do
+      dirs[dir] = true
     end
   end
 
@@ -183,7 +130,7 @@ local function make_solution_item_node(item, owner_guid)
   }
 end
 
-local function build_folder_node(folder, sln)
+local function build_folder_node(folder, sln, dirs)
   local children = {}
   if folder.solution_items then
     for _, item in ipairs(folder.solution_items) do
@@ -195,9 +142,9 @@ local function build_folder_node(folder, sln)
     if child then
       local node
       if child.kind == "folder" then
-        node = build_folder_node(child, sln)
+        node = build_folder_node(child, sln, dirs)
       else
-        node = build_project_node(child)
+        node = build_project_node(child, dirs)
       end
       if node then
         table.insert(children, node)
@@ -221,20 +168,25 @@ local function build_folder_node(folder, sln)
   }
 end
 
+--- The tree of the solution at `sln_path`, or nil and why it could not be read.
+---@param sln_path string
+---@return table[]|nil items
+---@return string|nil err
+---@return table<string, boolean>|nil dirs the project directories read, all levels, as a set
 function M.build(sln_path)
   local sln, err = sln_parser.parse(sln_path)
   if not sln then
     return nil, err
   end
 
-  local roots = {}
+  local roots, dirs = {}, {}
   for _, proj in ipairs(sln.projects) do
     if not proj.parent_guid then
       local node
       if proj.kind == "folder" then
-        node = build_folder_node(proj, sln)
+        node = build_folder_node(proj, sln, dirs)
       else
-        node = build_project_node(proj)
+        node = build_project_node(proj, dirs)
       end
       if node then
         table.insert(roots, node)
@@ -269,7 +221,7 @@ function M.build(sln_path)
     git.warn_once("git-apply", "painting git status failed: " .. tostring(paint_err))
   end
 
-  return items
+  return items, nil, dirs
 end
 
 return M

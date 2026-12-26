@@ -58,8 +58,8 @@ nvim --headless -u tests/minimal_init.lua \
 nvim -l scripts/check-docs-consistency.lua
 ```
 
-CI additionally loads every module against Neovim stable and nightly, runs the
-test suite, and regenerates the help tags. Keep `doc/dotnet-tree.txt` in sync
+CI additionally loads every module and runs the test suite against Neovim 0.10,
+stable and nightly, and regenerates the help tags. Keep `doc/dotnet-tree.txt` in sync
 when you change behaviour or mappings, and add a line to the `Unreleased`
 section of [CHANGELOG.md](CHANGELOG.md) for anything a user would notice.
 
@@ -89,6 +89,7 @@ in the diff. Close the issue in the last line, as `Closes #41`.
 |---|---|
 | `lua/dotnet-tree/init.lua` | the neo-tree source: `default_config`, `setup`, `navigate` |
 | `lua/dotnet-tree/tree.lua` | builds the node list from a parsed solution |
+| `lua/dotnet-tree/project_files.lua` | the files under a project node, in stages: scan the disk, order, make nodes |
 | `lua/dotnet-tree/commands.lua` | window mappings and dotnet CLI actions |
 | `lua/dotnet-tree/debug.lua` | `d`: build, then netcoredbg through nvim-dap |
 | `lua/dotnet-tree/build.lua` | `dotnet build` / `clean` into the quickfix list |

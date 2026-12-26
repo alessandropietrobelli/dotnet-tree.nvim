@@ -1,5 +1,7 @@
 local M = {}
 
+-- The report_* names are those of Neovim 0.9, so that the check can still say
+-- it is too old.
 local function report_start(name)
   (vim.health.start or vim.health.report_start)(name)
 end
@@ -19,10 +21,10 @@ end
 function M.check()
   report_start("dotnet-tree")
 
-  if vim.fn.has("nvim-0.9") == 1 then
-    ok("Neovim >= 0.9")
+  if vim.fn.has("nvim-0.10") == 1 then
+    ok("Neovim >= 0.10")
   else
-    err("Neovim 0.9 or newer is required")
+    err("Neovim 0.10 or newer is required")
   end
 
   local has_neotree, neotree = pcall(require, "neo-tree")

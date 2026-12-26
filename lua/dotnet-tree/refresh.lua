@@ -17,10 +17,6 @@ local M = {}
 
 local SOURCE = "dotnet-tree"
 
--- Directories the tree never lists (tree.lua): writing a file in one changes
--- nothing on screen.
-local IGNORED_DIRS = { bin = true, obj = true, [".vs"] = true, [".git"] = true, node_modules = true }
-
 -- neo-tree's manager, or nil before neo-tree is loaded: then there is no tree
 -- to update and nothing to report.
 local function manager()
@@ -103,9 +99,10 @@ end
 ---@return boolean
 local function would_list(index, path)
   local dirs = project_dirs(index)
+  local ignored = require("dotnet-tree.project_files").IGNORED_DIRS
   local dir = vim.fs.dirname(path)
   while dir and dir ~= "" do
-    if IGNORED_DIRS[vim.fs.basename(dir)] then
+    if ignored[vim.fs.basename(dir)] then
       return false
     end
     if index[dir] or dirs[dir] then
@@ -140,7 +137,7 @@ function M.on_write(path)
         return
       end
       if reveal.lookup(index, path) then
-        fetch[vim.fs.dirname(vim.fs.normalize(state.dotnet_sln))] = true
+        fetch[require("dotnet-tree.parser.solution").dir(state.dotnet_sln)] = true
       elseif would_list(index, path) then
         rebuild = true
       end
@@ -168,7 +165,7 @@ function M.on_outside_change()
   guarded("checking git status", function()
     mgr._for_each_state(SOURCE, function(state)
       if state.dotnet_sln and state.dotnet_index then
-        roots[vim.fs.dirname(vim.fs.normalize(state.dotnet_sln))] = true
+        roots[require("dotnet-tree.parser.solution").dir(state.dotnet_sln)] = true
       end
     end)
   end)

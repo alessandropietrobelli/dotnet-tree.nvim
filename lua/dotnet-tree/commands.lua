@@ -889,8 +889,9 @@ local function show_actions(state, actions)
   local height = math.min(#lines, math.max(vim.api.nvim_win_get_height(parent) - 2, 1))
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  local ns = vim.api.nvim_create_namespace("dotnet-tree-actions")
   for i, action in ipairs(actions) do
-    vim.api.nvim_buf_add_highlight(buf, -1, "Special", i - 1, 1, 1 + #action.key)
+    vim.api.nvim_buf_set_extmark(buf, ns, i - 1, 1, { end_col = 1 + #action.key, hl_group = "Special" })
   end
   vim.bo[buf].bufhidden = "wipe"
   local config = {
@@ -907,12 +908,9 @@ local function show_actions(state, actions)
     title_pos = "left",
     focusable = false,
     zindex = 250,
+    footer = " <esc> cancel ",
+    footer_pos = "right",
   }
-  -- A footer needs Neovim 0.10
-  if vim.fn.has("nvim-0.10") == 1 then
-    config.footer = " <esc> cancel "
-    config.footer_pos = "right"
-  end
   local ok, win = pcall(vim.api.nvim_open_win, buf, false, config)
   if not ok then
     vim.api.nvim_buf_delete(buf, { force = true })

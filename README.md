@@ -84,7 +84,7 @@ This source renders that graph.
 
 ## Requirements
 
-- Neovim >= 0.9
+- Neovim >= 0.10
 - [neo-tree.nvim](https://github.com/nvim-neo-tree/neo-tree.nvim) — this plugin is a neo-tree
   source, not a standalone tree
 - The `dotnet` CLI on your `PATH` (only needed for the build/run/test/watch/add actions)

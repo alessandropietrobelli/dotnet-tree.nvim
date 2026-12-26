@@ -212,7 +212,7 @@ function M.navigate(state, path, path_to_reveal, callback, async)
   state.dotnet_index = reveal.index(items)
   renderer.show_nodes(items, state)
   -- The build painted the git status known before it; ask for the current one.
-  require("dotnet-tree.refresh").git(vim.fs.dirname(vim.fs.normalize(state.dotnet_sln)))
+  require("dotnet-tree.refresh").git(require("dotnet-tree.parser.solution").dir(state.dotnet_sln))
 
   -- node ids are not paths here, so `:Neotree reveal` goes through the index.
   -- A file no node shows is not an error: with follow_current_file every
