@@ -583,6 +583,32 @@ move they get `workspace/didRenameFiles`. Roslyn declares it for .razor files
 only, so renaming a .cs file does not rename its type. With
 nvim-lsp-file-operations loaded, that plugin does this instead.
 
+                                                      *dotnet-tree-namespaces*
+When `m`, or `x` and `p`, take .cs files to another folder, or a folder that
+holds some is moved or renamed, a question offers to update the namespace they
+declare to the one `n` would give a new file there. It comes once, whatever the
+number of files, after neo-tree's own prompts. A copy keeps its namespace, and
+renaming a file changes nothing.
+
+Only the name in the declaration changes. References to the types and `using`
+lines in other files are NOT updated: the build shows them. A file open in a
+buffer is changed there, so |undo| works, and saved unless it had unsaved
+changes already. Saving runs your own autocommands, so format on save may
+change more; a missing final newline is not added.
+
+A file is left as it is, and a message says why, also when none can be updated
+or the answer is no, when:
+
+  - its namespace is not the one its old folder implied. Of several files
+    these are only counted, and not mentioned when there are no others
+  - it declares more than one namespace
+  - it declares a partial type, as every .razor.cs file does: all the parts
+    must be in one namespace, and the others are in other files
+  - it is not UTF-8, or has an unterminated string or comment
+
+Files that are in no project before or after the move, or in a folder with
+two project files, are skipped.
+
 ==============================================================================
 5. MAPPINGS                                         *dotnet-tree-mappings*
 

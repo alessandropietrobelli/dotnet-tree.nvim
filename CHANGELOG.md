@@ -55,6 +55,13 @@ mappings may land in a minor release; they will always be listed here.
   under the `.resx`. `<space>` expands the parent. The new `nesting` option
   turns it off, or adds rules in the shape of neo-tree's `nesting_rules`
   ([#55](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/55))
+- Moving `.cs` files to another folder, with `m` or by cut and paste, or moving
+  or renaming a folder that holds some, offers to update their namespace to the
+  one of the new folder. It asks once for the whole operation. A file whose
+  namespace was not the one of its old folder, that declares several, or that
+  holds a partial type (`.razor.cs` files too) is left as it is, and a message
+  says why. References and `using` lines in other files are not updated
+  ([#71](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/71))
 
 ### Fixed
 

@@ -1408,8 +1408,10 @@ local function cannot_move(target, dest)
 end
 
 -- Move or rename `target` to `dest`, telling the language servers; `on_done`
--- runs once it has moved. `together` are the targets of the same paste.
-local function relocate(state, target, dest, verb, on_done, together)
+-- runs once it has moved. `batch` collects the namespaces to update when this
+-- is one move of several; whoever made it closes it.
+-- `together` are the targets of the same paste.
+local function relocate(state, target, dest, verb, on_done, batch, together)
   dest = vim.fs.normalize(dest)
   local problem = cannot_move(target, dest)
   if problem then
@@ -1423,7 +1425,10 @@ local function relocate(state, target, dest, verb, on_done, together)
     return
   end
   local files = files_of(target)
+  local namespaces = batch or require("dotnet-tree.namespace_move").batch()
+  local moved = namespaces:add(target.path, target.is_dir)
   fs_actions().move_node(target.path, dest, function(_, final)
+    moved(final)
     lsp.did_rename(target.path, final)
     update_items(state, target.path, final, target.is_dir)
     if not target.is_dir then
@@ -1449,6 +1454,9 @@ local function relocate(state, target, dest, verb, on_done, together)
       on_done()
     end
   end, "")
+  if not batch then
+    namespaces:close()
+  end
 end
 
 local function refuse_if(reason)
@@ -1657,6 +1665,7 @@ function M.paste_from_clipboard(state)
   -- name is not at `dest` yet when the second is checked, which would replace it.
   -- Case is ignored, as many file systems do.
   local taken = {}
+  local namespaces = require("dotnet-tree.namespace_move").batch()
   local together = vim.list_slice(clip.targets)
   for _, target in ipairs(together) do
     local dest = dir .. "/" .. tail(target)
@@ -1677,12 +1686,13 @@ function M.paste_from_clipboard(state)
         if #clip.targets == 0 and state.dotnet_clipboard == clip then
           state.dotnet_clipboard = nil
         end
-      end, together)
+      end, namespaces, together)
     else
       taken[name] = vim.uv.fs_stat(target.path) and target.path
       duplicate(state, target, dest)
     end
   end
+  namespaces:close()
 end
 
 --- `a`: what adding means on the node. On a solution folder, an existing file

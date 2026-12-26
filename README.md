@@ -66,6 +66,10 @@ This source renders that graph.
   takes the file off its folder and leaves it on disk. A linked file is only opened: the original
   may be shared, and is changed where it is. Renames and moves are announced to the
   language servers that ask for them
+- **Namespaces that follow the folder**: after `.cs` files move to another folder, or their folder
+  is renamed, it offers to update the namespace they declare, asking once however many they are.
+  Partial types are left alone, and so are references and `using` lines in other files
+  (`:help dotnet-tree-namespaces`)
 - **Debug the project under the cursor** with `,d`: it builds first, then starts netcoredbg
   through nvim-dap on that project's own assembly — no prompt asking which project, and no
   stale binary, because a failed build stops the launch and shows the compiler errors instead.
@@ -232,7 +236,7 @@ work as everywhere else.
 | `n` | new `.cs` or `.fs` file from a template, in the folder's namespace. On the solution: new solution folder; on a solution folder: new file in it, or a subfolder |
 | `d` | delete. On a package, a project reference or a project: remove it with `dotnet`. On a solution item: take it off its folder |
 | `r` / `b` | rename / rename keeping the extension |
-| `m` / `c` | move / copy to a path |
+| `m` / `c` | move / copy to a path. A move offers to update the namespace of `.cs` files |
 | `y` / `x` / `p` | copy / cut / paste |
 | **.NET** | |
 | `,` | list the .NET actions and wait for the key of one |
