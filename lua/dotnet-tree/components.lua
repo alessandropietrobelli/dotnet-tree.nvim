@@ -5,18 +5,22 @@ for k, v in pairs(common) do
   M[k] = v
 end
 
+-- By code point: typed as characters, those of the private use area had got lost
+-- on the way into this file, and nothing shows that a string is empty
+local glyph = vim.fn.nr2char
+
 local KIND_ICONS = {
-  solution = { "󰘐", "Special" },
-  project = { "󰏗", "Function" },
-  dependencies = { "", "Type" },
-  projrefs = { "", "Function" },
-  packages = { "", "Statement" },
-  frameworks = { "", "Constant" },
-  package = { "󰏗", "String" },
-  project_reference = { "󰘐", "Function" },
-  framework = { "", "Constant" },
-  linked_file = { "󰌷", "NeoTreeSymbolicLinkTarget" },
-  link_folder = { "󰌷", "NeoTreeDirectoryIcon" },
+  solution = { glyph(0xf0610), "Special" }, -- md-microsoft_visual_studio
+  project = { glyph(0xf03d7), "Function" }, -- md-package_variant_closed
+  dependencies = { glyph(0xf0645), "Type" }, -- md-file_tree
+  projrefs = { glyph(0xf0339), "Function" }, -- md-link_variant
+  packages = { glyph(0xf03d6), "Statement" }, -- md-package_variant
+  frameworks = { glyph(0xf0328), "Constant" }, -- md-layers
+  package = { glyph(0xf03d7), "String" }, -- md-package_variant_closed
+  project_reference = { glyph(0xf0610), "Function" }, -- md-microsoft_visual_studio
+  framework = { glyph(0xf0aae), "Constant" }, -- md-dot_net
+  linked_file = { glyph(0xf0337), "NeoTreeSymbolicLinkTarget" }, -- md-link
+  link_folder = { glyph(0xf0337), "NeoTreeDirectoryIcon" }, -- md-link
 }
 
 -- For a file on disk that the project leaves out, and a folder of only those
@@ -69,16 +73,17 @@ local function hidden_files(node)
   return nested and not node:is_expanded() and nested or {}
 end
 
+-- neo-tree's own
 local DEFAULT_SYMBOLS = {
-  added = "✚",
-  modified = "",
-  deleted = "✖",
-  renamed = "󰁕",
-  untracked = "",
-  ignored = "",
-  unstaged = "󰄱",
-  staged = "",
-  conflict = "",
+  added = glyph(0x271a),
+  modified = glyph(0xf444),
+  deleted = glyph(0x2716),
+  renamed = glyph(0xf0055),
+  untracked = glyph(0xf128),
+  ignored = glyph(0xf474),
+  unstaged = glyph(0xf0131),
+  staged = glyph(0xf046),
+  conflict = glyph(0xe727),
 }
 
 local function resolve_symbols(state, config)
