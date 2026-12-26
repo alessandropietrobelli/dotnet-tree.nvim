@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Tmp\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <!-- Left out, and put back -->
+  <ItemGroup>
+    <Compile Remove="OLD\**" />
+    <Compile Remove="Gone.cs; Back.cs" />
+    <Compile Include="Back.cs" />
+    <None Remove="schema.json;notes.txt" />
+    <EmbeddedResource Include="schema.json" />
+    <!-- Two file names, not patterns: nothing is called that -->
+    <Compile Remove="Kept**;Odd[1-9].cs" />
+  </ItemGroup>
+
+  <!-- Linked from outside -->
+  <ItemGroup>
+    <Compile Include="..\Shared\Version.cs" Link="Properties\Version.cs" />
+    <Compile Include="..\Shared\**\*.cs" Exclude="**\AssemblyInfo.cs;..\Shared\Version.cs" LinkBase="Shared" />
+    <Compile Remove="..\Shared\Hidden.cs" />
+    <Content Include="../Shared/Props/*.json">
+      <Link>Config\%(Filename)%(Extension)</Link>
+    </Content>
+    <None Include="..\Shared\Sub\**\B.cs" />
+    <None Include="..\Shared\NotThere.txt" />
+  </ItemGroup>
+
+</Project>

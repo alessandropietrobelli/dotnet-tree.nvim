@@ -240,6 +240,12 @@ local function dir_status(child_codes)
   return nil
 end
 
+-- A linked file shows its own status, but the change is not in the project
+-- it is linked into, so it counts for nothing above it.
+local function is_link(item)
+  return item.extra ~= nil and item.extra.kind == "linked_file"
+end
+
 local function apply(items, status_map)
   local has_change_below = false
   for _, item in ipairs(items) do
@@ -258,7 +264,7 @@ local function apply(items, status_map)
     if not own and child_changes then
       local children_codes = {}
       for _, c in ipairs(item.children or {}) do
-        if c.extra and c.extra.git_status then
+        if c.extra and c.extra.git_status and not is_link(c) then
           table.insert(children_codes, c.extra.git_status)
         end
       end

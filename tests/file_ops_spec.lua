@@ -568,6 +568,148 @@ describe("file operations from the tree", function()
     assert.are.same({}, terminals)
   end)
 
+  -- A linked file belongs to whoever else uses it, and a folder of link paths
+  -- is nowhere on disk
+  describe("on a link", function()
+    local linked, folder, shared
+
+    before_each(function()
+      shared = write(dir .. "/src/Shared/V.cs", "")
+      linked = { name = "V.cs", path = shared, type = "file", extra = { kind = "linked_file" } }
+      folder = { name = "Props", type = "directory", extra = { kind = "link_folder" } }
+    end)
+
+    it("refuses every operation on the file, and leaves it where it is", function()
+      for _, op in ipairs({ "rename", "rename_basename", "move", "copy", "copy_to_clipboard", "cut_to_clipboard" }) do
+        messages, inputs = {}, { dir .. "/src/Api/W.cs" }
+        local state = state_on(linked)
+        commands[op](state)
+        assert.is_true(said("V.cs: it is a link to " .. display_of(shared) .. ", which other projects may use"), op)
+        assert.is_nil(state.dotnet_clipboard, op)
+        messages = {}
+        commands[op](state_on(folder))
+        assert.is_true(said("Props: this folder is not on disk"), op)
+      end
+      commands.delete(state_on(linked))
+      commands.delete_visual(state_on(linked), { linked, file(dir .. "/src/Api/Foo.cs") })
+      assert.are.same({}, confirms)
+      assert.are.equal(1, vim.fn.filereadable(shared))
+      assert.are.equal(1, vim.fn.filereadable(dir .. "/src/Api/Foo.cs"))
+    end)
+
+    it("creates and pastes nothing there", function()
+      stub(vim.ui, "select", function()
+        error("asked for a type")
+      end)
+      local copied = state_on(file(dir .. "/src/Api/Foo.cs"))
+      commands.copy_to_clipboard(copied)
+      for node, reason in pairs({ [linked] = "V.cs is a link to a file", [folder] = "Props is not on disk" }) do
+        for _, op in ipairs({ "add", "add_directory", "new_file", "paste_from_clipboard" }) do
+          messages, inputs = {}, { "New" }
+          local state = state_on(node)
+          state.dotnet_clipboard = copied.dotnet_clipboard
+          commands[op](state)
+          assert.is_true(said(reason), op)
+        end
+      end
+      assert.are.same({ "V.cs" }, vim.fn.readdir(dir .. "/src/Shared"))
+      assert.are.same({ "Api.csproj", "Foo.cs" }, vim.fn.readdir(dir .. "/src/Api"))
+    end)
+
+    it("opens the file, unless it is not there", function()
+      local opened = {}
+      package.loaded["neo-tree.sources.common.commands"] = {
+        open = function()
+          table.insert(opened, "open")
+        end,
+        open_split = function()
+          table.insert(opened, "split")
+        end,
+      }
+      package.loaded["dotnet-tree.commands"] = nil
+      commands = require("dotnet-tree.commands")
+      commands.open(state_on(linked))
+      commands.open_split(state_on(linked))
+      assert.are.same({ "open", "split" }, opened)
+      os.remove(shared)
+      commands.open(state_on(linked))
+      assert.is_true(said("which is not there"))
+      messages = {}
+      commands.open_split(state_on(linked))
+      assert.is_true(said("which is not there"))
+      assert.are.same({ "open", "split" }, opened)
+    end)
+  end)
+
+  describe("on a file another project links", function()
+    before_each(function()
+      write(
+        dir .. "/src/Web/Web.csproj",
+        '<Project><ItemGroup><Compile Include="..\\Api\\Foo.cs"/></ItemGroup></Project>'
+      )
+      write(
+        dir .. "/src/Job/Job.csproj",
+        '<Project><ItemGroup><Compile Include="..\\Api\\Models\\*.cs"/></ItemGroup></Project>'
+      )
+      write(dir .. "/src/Api/Models/M.cs", "")
+      sln_path = write(
+        dir .. "/All.slnx",
+        '<Solution><Project Path="src/Api/Api.csproj"/><Project Path="src/Web/Web.csproj"/>'
+          .. '<Project Path="src/Job/Job.csproj"/></Solution>'
+      )
+    end)
+
+    it("warns when it is renamed, moved or deleted, naming the projects", function()
+      inputs = { "Bar.cs" }
+      commands.rename(state_on(file(dir .. "/src/Api/Foo.cs")))
+      assert.is_true(said("Foo.cs is linked in Web.csproj: update the old path there"))
+      assert.is_false(said("Job.csproj"))
+      write(dir .. "/src/Api/Foo.cs", "")
+      messages = {}
+      commands.delete(state_on(file(dir .. "/src/Api/Foo.cs")))
+      assert.is_true(said("Foo.cs is linked in Web.csproj"))
+      write(dir .. "/src/Api/Foo.cs", "")
+      messages = {}
+      commands.delete_visual(state_on(file(dir .. "/src/Api/Foo.cs")), { file(dir .. "/src/Api/Foo.cs") })
+      assert.is_true(said("Foo.cs is linked in Web.csproj"))
+    end)
+
+    it("warns for a pattern only when the file leaves it, and for a folder", function()
+      inputs = { "N.cs" }
+      commands.rename(state_on(file(dir .. "/src/Api/Models/M.cs")))
+      assert.is_false(said("linked in"))
+      inputs = { dir .. "/src/Api/N.cs" }
+      commands.move(state_on(file(dir .. "/src/Api/Models/N.cs")))
+      assert.is_true(said("N.cs was linked in Job.csproj by a pattern"))
+      messages, inputs = {}, { "Entities" }
+      commands.rename(state_on({ name = "Models", path = dir .. "/src/Api/Models", extra = { kind = "folder" } }))
+      assert.is_true(said("Models is linked in Job.csproj"))
+    end)
+
+    it("looks for what a folder held before it goes", function()
+      write(
+        dir .. "/src/Job/Job.csproj",
+        '<Project><ItemGroup><Compile Include="..\\Api\\**\\*.cs"/></ItemGroup></Project>'
+      )
+      write(dir .. "/src/Api/Docs/x.md", "")
+      local function folder(name)
+        return { name = name, path = dir .. "/src/Api/" .. name, extra = { kind = "folder" } }
+      end
+      commands.delete(state_on(folder("Docs")))
+      assert.is_false(said("linked in"))
+      commands.delete(state_on(folder("Models")))
+      assert.is_true(said("Models was linked in Job.csproj by a pattern"))
+      messages = {}
+      write(dir .. "/src/Api/Models/M.cs", "")
+      commands.delete_visual(state_on(folder("Models")), { folder("Models") })
+      assert.is_true(said("Models was linked in Job.csproj by a pattern"))
+      write(dir .. "/src/Api/Models/M.cs", "")
+      messages, inputs = {}, { dir .. "/src/Models" }
+      commands.move(state_on(folder("Models")))
+      assert.is_true(said("Models was linked in Job.csproj by a pattern"))
+    end)
+  end)
+
   it("adds a file of any kind with a, or a folder when the name ends in /", function()
     inputs = { "appsettings.Development.json" }
     commands.add(state_on(file(dir .. "/src/Api/Foo.cs")))

@@ -18,7 +18,7 @@ end
 -- Node kinds that stand for a file or directory on disk. A project reference
 -- carries the referenced .csproj as its path too, but it is a dependency, not
 -- the project, so it is left out: opening a .csproj lands on the project node.
-local INDEXED = { solution = true, project = true, folder = true, file = true }
+local INDEXED = { solution = true, project = true, folder = true, file = true, linked_file = true }
 
 --- Builds the path -> node id index for a tree as `tree.build` returns it.
 ---
@@ -27,7 +27,8 @@ local INDEXED = { solution = true, project = true, folder = true, file = true }
 --- copy kept is the one under the innermost project, normally the one meant
 --- to own the file. Two projects in one directory list each other's .csproj
 --- as a plain file at the same depth; there the project node wins, so a
---- .csproj always lands on its project.
+--- .csproj always lands on its project. A link to a file counts only when no
+--- node shows the file itself; of several links, the first.
 ---@param items table[]
 ---@return table<string, string>
 function M.index(items)
@@ -42,7 +43,7 @@ function M.index(items)
       end
       if node.path and INDEXED[kind] then
         local path = normalize(node.path)
-        local depth = #(dir or "")
+        local depth = kind == "linked_file" and -1 or #(dir or "")
         local deeper = not index[path] or depth > owner_depth[path]
         if deeper or (depth == owner_depth[path] and kind == "project") then
           index[path] = node.id

@@ -160,6 +160,29 @@ describe("reveal index", function()
     assert.equals("dotnet:proj:A", reveal.lookup(reveal.index(items), "/repo/legacy/A.csproj"))
   end)
 
+  it("prefers a file to a link to it, whichever is listed first, and knows a file only linked", function()
+    local function project(id, dir, child)
+      return { id = id, path = dir .. "/" .. id .. ".csproj", extra = { kind = "project" }, children = { child } }
+    end
+    local function linked(id, path)
+      return { id = id, path = path, extra = { kind = "linked_file" } }
+    end
+    local real = { id = "real", path = "/repo/B/V.cs", extra = { kind = "file" } }
+    local item = { id = "item", path = "/repo/LICENSE", extra = { kind = "file" } }
+    local built = reveal.index({
+      project("A", "/repo/deep/down/A", linked("before", "/repo/B/V.cs")),
+      project("B", "/repo/B", real),
+      project("C", "/repo/deep/down/C", linked("after", "/repo/B/V.cs")),
+      project("D", "/repo/D", linked("license", "/repo/LICENSE")),
+      item,
+      project("E", "/repo/E", linked("first", "/else/X.cs")),
+      project("F", "/repo/deep/F", linked("second", "/else/X.cs")),
+    })
+    assert.are.equal("real", built["/repo/B/V.cs"])
+    assert.are.equal("item", built["/repo/LICENSE"])
+    assert.are.equal("first", built["/else/X.cs"])
+  end)
+
   it("normalizes the path it is asked for, and the paths it indexes", function()
     local idx = reveal.index({ { id = "d", path = "/repo//src/Api/", extra = { kind = "folder" } } })
     assert.equals("d", reveal.lookup(idx, "/repo/src/Api"))

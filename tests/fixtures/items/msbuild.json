@@ -1,0 +1,38 @@
+{
+  "App": {
+    "files": [
+      "Back.cs",
+      "Kept/K.cs",
+      "Odd[1].cs",
+      "Old/A.txt",
+      "Program.cs",
+      "Properties/Own.cs",
+      "schema.json"
+    ],
+    "links": [
+      "Config/P.json <- Shared/Props/P.json",
+      "Deep/B.cs <- Shared/Sub/Deep/B.cs",
+      "NotThere.txt <- Shared/NotThere.txt",
+      "Properties/Version.cs <- Shared/Version.cs",
+      "Shared/Sub/A.cs <- Shared/Sub/A.cs",
+      "Shared/Sub/Deep/B.cs <- Shared/Sub/Deep/B.cs"
+    ]
+  },
+  "Web": {
+    "files": [
+      "Page.razor",
+      "Program.cs",
+      "appsettings.json",
+      "wwwroot/site.js"
+    ],
+    "links": []
+  },
+  "Legacy": {
+    "files": [
+      "Listed.cs"
+    ],
+    "links": [
+      "Properties/Version.cs <- Shared/Version.cs"
+    ]
+  }
+}

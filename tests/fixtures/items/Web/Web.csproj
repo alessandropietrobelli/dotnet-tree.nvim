@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <!-- Under the Web SDK appsettings.json and Page.razor are Content, so taking
+       them out of None does nothing -->
+  <ItemGroup>
+    <None Remove="appsettings.json;Page.razor;notes.txt" />
+    <Content Remove="wwwroot\old.js" />
+  </ItemGroup>
+
+</Project>

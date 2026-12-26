@@ -228,6 +228,38 @@ describe("changes outside Neovim", function()
     assert.is_nil(node("/Carts.cs"))
   end)
 
+  it("notices a linked file that goes away and comes back, named or matched by a pattern", function()
+    write("Shared/Version.cs")
+    write("Common/Ids.cs")
+    write("Api/Api.csproj", {
+      "<Project><ItemGroup>",
+      '  <Compile Include="..\\Shared\\Version.cs" />',
+      '  <Compile Include="..\\Common\\*.cs" />',
+      "</ItemGroup></Project>",
+    })
+    show()
+    local version, ids = ":link:Version.cs:" .. dir .. "/Shared/Version.cs", "/Common/Ids.cs"
+    assert.is_nil(node(version).extra.missing)
+    assert.is_truthy(node(ids))
+    -- One at a time: either is enough to build again
+    after(function()
+      vim.fn.delete(dir .. "/Shared/Version.cs")
+    end)
+    assert.is_true(node(version).extra.missing)
+    after(function()
+      write("Shared/Version.cs")
+    end)
+    assert.is_nil(node(version).extra.missing)
+    after(function()
+      vim.fn.delete(dir .. "/Common/Ids.cs")
+    end)
+    assert.is_nil(node(ids))
+    after(function()
+      write("Common/Ids.cs")
+    end)
+    assert.is_truthy(node(ids))
+  end)
+
   it("notices a props file created, changed and deleted above the projects", function()
     write("Api/Api.csproj", csproj())
     show()

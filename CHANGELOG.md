@@ -31,6 +31,19 @@ mappings may land in a minor release; they will always be listed here.
   ([#52](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/52))
 - Saving `Directory.Build.props` rebuilds the tree, as saving
   `Directory.Packages.props` does
+- Files a project links from outside its directory, such as
+  `<Compile Include="..\Shared\Version.cs" Link="Properties\Version.cs" />`,
+  show under it at their link path, with a link icon; patterns
+  (`..\Shared\**\*.cs`) too. They open, and show their diagnostics and git
+  status, but are not renamed, moved, copied or deleted from there, since other
+  projects may use the same file. One that is not on disk is marked `missing`
+  ([#54](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/54))
+- Files on disk that the project leaves out, with a `Remove`, an `Exclude` or
+  `DefaultItemExcludes`, are dimmed instead of looking like part of it
+  ([#54](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/54))
+- Renaming, moving or deleting a file or folder that other projects of the
+  solution link says which ones, as their project files are not rewritten
+  ([#54](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/54))
 
 ### Fixed
 

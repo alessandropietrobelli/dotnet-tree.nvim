@@ -38,6 +38,12 @@ This source renders that graph.
 - **Central Package Management** — resolves versions from the `Directory.Packages.props`
   nearest to each project, following the import that chains a nested one to the root one;
   central versions are marked `ⓒ`, a project's `VersionOverride` is marked `override`
+- **What the project compiles, not only what is in its folder** — files linked from elsewhere
+  (`<Compile Include="..\Shared\Version.cs" Link="Properties\Version.cs" />`, patterns too) show
+  at their link path with a link icon, and files the project leaves out (`<Compile Remove>`,
+  `Exclude`, `DefaultItemExcludes`) are dimmed. This is read from the project file without running
+  MSBuild: items with a `Condition` or a `$(Property)`, and those in imported files such as
+  `Directory.Build.props`, are left alone (`:help dotnet-tree-linked-files`)
 - **LSP diagnostics** and **git status** propagated onto tree nodes — with a language server
   configured for background analysis over the whole solution (for example roslyn.nvim's
   `dotnet_analyzer_diagnostics_scope = "fullSolution"`), markers appear on files you have not
@@ -48,7 +54,8 @@ This source renders that graph.
 - **File operations on neo-tree's own keys, that know what a node is**: add files of any kind and
   folders, rename, move, copy and paste a project's files and folders, delete — and `d` on a
   package, a project reference or a project removes it with `dotnet`, while on a solution item it
-  takes the file off its folder and leaves it on disk. Renames and moves are announced to the
+  takes the file off its folder and leaves it on disk. A linked file is only opened: the original
+  may be shared, and is changed where it is. Renames and moves are announced to the
   language servers that ask for them
 - **Debug the project under the cursor** with `,d`: it builds first, then starts netcoredbg
   through nvim-dap on that project's own assembly — no prompt asking which project, and no
