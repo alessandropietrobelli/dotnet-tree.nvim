@@ -35,6 +35,14 @@ do
   FILE_ITEMS[name] = true
 end
 
+-- The items the F# compiler is given, in this order whatever the project's.
+-- A `CompileOrder` on a Compile moves it.
+local COMPILED = { CompileBefore = 2, Compile = 4, CompileAfter = 6 }
+local COMPILE_ORDER = { compilefirst = 1, compilebefore = 3, compileafter = 5, compilelast = 7 }
+for name in pairs(COMPILED) do
+  FILE_ITEMS[name] = true
+end
+
 -- Items that never name a file of the project, left out of the list
 local NOT_FILES = {
   PackageReference = true,
@@ -68,6 +76,7 @@ local NOT_FILES = {
 ---@field link_base string|nil
 ---@field link_unknown boolean its place in the project cannot be told
 ---@field visible boolean
+---@field compile_order string|nil in lower case
 
 -- ─── paths and patterns ────────────────────────────────────────────────────
 
@@ -314,6 +323,7 @@ local function read_item(node, dir, uncertain)
   local link, link_unknown = metadata(node, "Link")
   local link_base, base_unknown = metadata(node, "LinkBase")
   local visible = metadata(node, "Visible")
+  local compile_order = metadata(node, "CompileOrder")
   if link then
     link_unknown = not is_known_link(link)
   elseif link_base then
@@ -332,6 +342,7 @@ local function read_item(node, dir, uncertain)
     link_base = link_base,
     link_unknown = link_unknown,
     visible = not (visible and visible:lower() == "false"),
+    compile_order = compile_order and compile_order:lower(),
   }
 end
 
@@ -365,6 +376,17 @@ local SDKS = {
   ["microsoft.net.sdk.razor"] = "web",
   ["microsoft.net.sdk.blazorwebassembly"] = "web",
 }
+
+-- Whether an F# project compiles only what its items name, as far as its own
+-- file says: the F# SDK includes no source by itself, unless told to.
+local function lists_sources(root, sdk)
+  for name in (sdk or "unknown"):gmatch("[^;]+") do
+    if not SDKS[vim.trim((name:gsub("/.*$", ""))):lower()] then
+      return false
+    end
+  end
+  return not props.turns_on_sources(root)
+end
 
 -- What decides which item a file is in without being named: nil when the
 -- project has no default items, as an old one that lists every file.
@@ -407,6 +429,10 @@ end
 ---@field links boolean whether something outside the project may be linked
 ---@field removes boolean whether something may be left out
 ---@field index table|nil the places in `list` by path, made by the first M.is_excluded
+---@field fsharp boolean whether files are compiled in the order of the items
+---@field lists_sources boolean whether an F# source no item names is left out, unless an imported file has it
+---@field place_of (fun(path: string): integer|nil)|nil what M.compile_order gave
+---@field imports (string|false)[]|nil when `lists_sources`, the files the project imports
 
 --- The file items of a parsed project file.
 ---@param root table from xml.parse
@@ -456,7 +482,10 @@ function M.read(root, project_path, sdk)
       end
     end
   end
-  if result.removes then
+  result.fsharp = project_path:lower():match("%.fsproj$") ~= nil
+  result.lists_sources = result.fsharp and lists_sources(root, sdk)
+  result.imports = result.lists_sources and props.imports(root) or nil
+  if result.removes or result.lists_sources then
     result.defaults = read_defaults(root, project_path, sdk)
   end
   return result
@@ -530,18 +559,24 @@ local function items_about(items, path)
   return about
 end
 
+local function is_fsharp_source(path)
+  return path:lower():find("%.fsi?$") ~= nil
+end
+
 --- Whether the project leaves out `path`, a file under its directory: some
 --- Remove, Exclude or DefaultItemExcludes took it out, and at the end no item
 --- has it. Items apply in order, so a file taken out of None and put in
 --- EmbeddedResource is in the project. A file nothing ever took out is not
---- excluded, even when no item has it.
+--- excluded, even when no item has it, save for an F# source when
+--- `sources_listed`: that one is compiled only if an item names it.
 ---@param items DotnetTreeItems
 ---@param dir string the project directory
 ---@param path string
+---@param sources_listed boolean|nil
 ---@return boolean
-function M.is_excluded(items, dir, path)
+function M.is_excluded(items, dir, path, sources_listed)
   local types = default_types(items.defaults, path:sub(#dir + 2))
-  local taken_out = false
+  local taken_out = sources_listed == true and is_fsharp_source(path)
   if next(types) and is_held_out(items.excludes, everything_in(dir), path) then
     types, taken_out = {}, true
   end
@@ -570,6 +605,85 @@ function M.is_excluded(items, dir, path)
     end
   end
   return taken_out and next(types) == nil
+end
+
+-- ─── the order F# compiles files in ────────────────────────────────────────
+
+--- A function giving the place of a file, by its absolute path, among those an
+--- F# project compiles, or nil for one that is not compiled. An item with a
+--- Condition counts, as one that may be there. Files of one pattern share a
+--- place, in which MSBuild sorts them by path.
+---@param items DotnetTreeItems
+---@return fun(path: string): integer|nil
+function M.compile_order(items)
+  if items.place_of then
+    return items.place_of
+  end
+  local plain, others, removes, count = {}, {}, {}, 0
+  for _, item in ipairs(items.list) do
+    local rank = item.type == "Compile" and COMPILE_ORDER[item.compile_order] or COMPILED[item.type]
+    if rank and item.op == "include" then
+      local function add(list, value, ending)
+        count = count + 1
+        -- More than a project has items, so that the rank decides first
+        local at = rank * 1e9 + count
+        table.insert(list, { at = at, count = count, item = item, value = value, ending = ending })
+      end
+      for _, value in ipairs(item.values) do
+        local key = value.path and value.path:lower()
+        if key then
+          plain[key] = plain[key] or {}
+        end
+        add(key and plain[key] or others, value)
+      end
+      for _, ending in ipairs(item.maybe) do
+        add(others, nil, ending)
+      end
+    elseif rank and item.op == "remove" and not item.uncertain then
+      count = count + 1
+      table.insert(removes, { count = count, item = item })
+    end
+  end
+
+  local function names(source, path)
+    if source.ending then
+      return is_fsharp_source(path) and path:lower():find(source.ending) ~= nil
+    end
+    return M.matches(source.value, path) and not is_held_out(source.item.exclude, source.value, path)
+  end
+  local function is_removed_later(source, path)
+    for _, remove in ipairs(removes) do
+      if remove.count > source.count and remove.item.type == source.item.type then
+        local values = remove.item.values
+        if matches_any(values, path) or (source.value and is_removed(values, source.value, path)) then
+          return true
+        end
+      end
+    end
+    return false
+  end
+
+  local function find(path)
+    local first
+    for _, sources in ipairs({ plain[path:lower()] or {}, others }) do
+      for _, source in ipairs(sources) do
+        if (not first or source.at < first) and names(source, path) and not is_removed_later(source, path) then
+          first = source.at
+        end
+      end
+    end
+    return first
+  end
+
+  -- It depends on the items alone, so it is kept with them: false is "none"
+  local known = {}
+  items.place_of = function(path)
+    if known[path] == nil then
+      known[path] = find(path) or false
+    end
+    return known[path] or nil
+  end
+  return items.place_of
 end
 
 -- ─── which files are linked ────────────────────────────────────────────────

@@ -190,6 +190,15 @@ describe("refresh wiring", function()
         end,
       }
     end
+    -- Which files count is for the real one to say
+    local fake = package.loaded["dotnet-tree.parser.props"]
+    package.loaded["dotnet-tree.parser.props"] = nil
+    local props = require("dotnet-tree.parser.props")
+    local real_invalidate = props.invalidate
+    props.invalidate = function(path)
+      fake.invalidate(path)
+      real_invalidate(path)
+    end
     package.loaded["dotnet-tree"] = nil
     require("dotnet-tree").setup({}, {})
     cwd = vim.fn.getcwd()
@@ -262,6 +271,26 @@ describe("refresh wiring", function()
       "cpm Directory.Packages.props",
       "props Directory.Build.props",
     }, calls.invalidated)
+  end)
+
+  it("rebuilds for a file an F# project imports, read again", function()
+    local props = require("dotnet-tree.parser.props")
+    write("Directory.Build.targets")
+    assert.are.equal(1, calls.rebuild)
+    write("eng/more.props")
+    write("eng/other.props")
+    assert.are.equal(1, calls.rebuild)
+    assert.are.same({ dir .. "/eng/more.props", dir .. "/eng/other.props" }, calls.written)
+    assert.is_false(props.may_add_sources(dir .. "/App", { "../eng/more.props" }))
+    vim.cmd("silent edit eng/more.props")
+    local adding = '<Project><ItemGroup><Compile Include="A.fs"/></ItemGroup></Project>'
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { adding })
+    vim.cmd("silent write")
+    vim.cmd("bwipeout!")
+    assert.are.equal(2, calls.rebuild)
+    assert.is_true(props.may_add_sources(dir .. "/App", { "../eng/more.props" }), "the same second")
+    write("eng/other.props")
+    assert.are.equal(2, calls.rebuild)
   end)
 end)
 

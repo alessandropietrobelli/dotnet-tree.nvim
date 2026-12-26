@@ -620,6 +620,34 @@ local TEMPLATES = {
   enum = "namespace %s;\n\npublic enum %s\n{\n}\n",
 }
 
+-- F# has its own: what a file holds is a module, or a type in a namespace
+local FSHARP_TEMPLATES = {
+  module = "module %s.%s\n",
+  class = "namespace %s\n\ntype %s() =\n    class\n    end\n",
+  interface = "namespace %s\n\ntype %s =\n    interface\n    end\n",
+}
+
+-- F#'s reserved words, C#'s aside, that a folder could be called
+local FSHARP_KEYWORDS = {}
+for word in
+  ([[and assert begin constraint done downcast downto elif end exception fun function global include inherit
+  inline lazy let match member mixin module mutable not null of open or parallel process pure rec select sig tailcall
+  then to trait type upcast use val when with yield]]):gmatch("%S+")
+do
+  FSHARP_KEYWORDS[word] = true
+end
+
+-- A C# namespace or a name as F# writes it: a reserved word between ``
+local function fsharp_name(name)
+  local parts = vim.tbl_map(function(part)
+    if part:sub(1, 1) == "@" or FSHARP_KEYWORDS[part] then
+      return "``" .. part:gsub("^@", "") .. "``"
+    end
+    return part
+  end, vim.split(name, ".", { plain = true }))
+  return table.concat(parts, ".")
+end
+
 -- Why nothing is created or pasted at a node that is in the project only
 -- through a link, or nil for any other node
 local function link_refusal(what, node)
@@ -670,7 +698,10 @@ function M.new_file(state)
     return
   end
 
-  local types = { "class", "interface", "record", "struct", "enum" }
+  local project_path = proj_node.extra.project.path
+  local fsharp = project_path:lower():match("%.fsproj$") ~= nil
+  local extension = fsharp and ".fs" or ".cs"
+  local types = fsharp and { "module", "class", "interface" } or { "class", "interface", "record", "struct", "enum" }
   vim.ui.select(types, { prompt = "Type:" }, function(typ)
     if not typ then
       return
@@ -679,13 +710,14 @@ function M.new_file(state)
       if not input or input == "" then
         return
       end
-      local name = input:gsub("%.cs$", "")
+      local name = input:gsub("%" .. extension .. "$", "")
       if typ == "interface" and not name:match("^I[%u]") then
         name = "I" .. name
       end
       local ns = require("dotnet-tree.namespace").for_dir(proj_node.extra.project.path, target_dir)
-      local content = string.format(TEMPLATES[typ], ns, name)
-      local target_path = target_dir .. "/" .. name .. ".cs"
+      local content = fsharp and FSHARP_TEMPLATES[typ]:format(fsharp_name(ns), fsharp_name(name))
+        or string.format(TEMPLATES[typ], ns, name)
+      local target_path = target_dir .. "/" .. name .. extension
 
       if vim.fn.filereadable(target_path) == 1 then
         vim.notify("[dotnet-tree] already exists: " .. target_path, vim.log.levels.WARN)
@@ -705,6 +737,9 @@ function M.new_file(state)
       pcall(function()
         require("neo-tree.sources.manager").refresh("dotnet-tree")
       end)
+      if fsharp then
+        info(("%s is compiled once %s lists it: `,e` opens it"):format(name .. ".fs", vim.fs.basename(project_path)))
+      end
     end)
   end)
 end

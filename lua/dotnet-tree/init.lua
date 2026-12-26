@@ -34,7 +34,7 @@ M.default_config = {
       ["y"] = { "copy_to_clipboard", desc = "[file] copy to clipboard" },
       ["x"] = { "cut_to_clipboard", desc = "[file] cut to clipboard" },
       ["p"] = { "paste_from_clipboard", desc = "[file] paste from clipboard" },
-      ["n"] = { "new_file", desc = "[file] new .cs file from template, or in a solution folder" },
+      ["n"] = { "new_file", desc = "[file] new file from template, or in a solution folder" },
       -- .NET actions, under a prefix neo-tree does not use. `,` itself waits
       -- for the next key and shows them (see commands.dotnet_actions); the `,`
       -- mappings below say which command each key runs.
@@ -179,6 +179,9 @@ function M.setup(config, _)
         require("dotnet-tree.parser.props").invalidate(path)
       elseif path:match("%.[cfv][sb]?proj$") then
         require("dotnet-tree.parser.csproj").invalidate(path)
+      elseif path:match("Directory%.Build%.targets$") or require("dotnet-tree.parser.props").was_read(path) then
+        -- What an F# project imports decides which of its files are dimmed
+        require("dotnet-tree.parser.props").invalidate(path)
       else
         -- Any other file: its git marker, or a new node when it is new.
         refresh.on_write(path)

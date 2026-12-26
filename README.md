@@ -44,6 +44,10 @@ This source renders that graph.
   `Exclude`, `DefaultItemExcludes`) are dimmed. This is read from the project file without running
   MSBuild: items with a `Condition` or a `$(Property)`, and those in imported files such as
   `Directory.Build.props`, are left alone (`:help dotnet-tree-linked-files`)
+- **F# projects in compile order** — the files of a `.fsproj` are listed as the compiler reads them,
+  not by name, and sources on disk that the project does not list are dimmed. A folder shows once, at
+  its first file, so the order is approximate when its files are compiled in more than one run
+  (`:help dotnet-tree-fsharp`)
 - **LSP diagnostics** and **git status** propagated onto tree nodes — with a language server
   configured for background analysis over the whole solution (for example roslyn.nvim's
   `dotnet_analyzer_diagnostics_scope = "fullSolution"`), markers appear on files you have not
@@ -220,7 +224,7 @@ work as everywhere else.
 | **Files and folders** | |
 | `a` | add a file of any kind, or a folder when the name ends in `/`. On Packages or Projects: add one, as `,a`. On a solution folder: add an existing file to it |
 | `A` | add a folder |
-| `n` | new `.cs` file from a template, in the folder's namespace. On the solution: new solution folder; on a solution folder: new file in it, or a subfolder |
+| `n` | new `.cs` or `.fs` file from a template, in the folder's namespace. On the solution: new solution folder; on a solution folder: new file in it, or a subfolder |
 | `d` | delete. On a package, a project reference or a project: remove it with `dotnet`. On a solution item: take it off its folder |
 | `r` / `b` | rename / rename keeping the extension |
 | `m` / `c` | move / copy to a path |
