@@ -1,5 +1,6 @@
--- Dispatcher over the two solution formats: classic .sln and XML-based .slnx.
--- Both parsers return the same contract, so callers stay format-agnostic.
+-- Dispatcher over the two solution formats, classic .sln and XML-based .slnx,
+-- and a directory with neither (parser/virtual.lua). All return the same
+-- contract, so callers stay format-agnostic.
 
 local M = {}
 
@@ -7,7 +8,18 @@ local function is_slnx(path)
   return path:lower():match("%.slnx$") ~= nil
 end
 
+--- Whether what the tree has open is a directory standing for the projects
+--- below it, for want of a solution file.
+---@param target string|nil
+---@return boolean
+function M.is_virtual(target)
+  return target ~= nil and vim.fn.isdirectory(target) == 1
+end
+
 function M.parse(path)
+  if M.is_virtual(path) then
+    return require("dotnet-tree.parser.virtual").parse(path)
+  end
   if is_slnx(path) then
     return require("dotnet-tree.parser.slnx").parse(path)
   end
@@ -32,7 +44,8 @@ end
 ---@param target string
 ---@return string
 function M.dir(target)
-  return vim.fs.dirname(vim.fs.normalize(target))
+  local path = vim.fs.normalize(target)
+  return M.is_virtual(path) and path or vim.fs.dirname(path)
 end
 
 -- All solution files directly in `dir` (non-recursive). .slnx (the canonical

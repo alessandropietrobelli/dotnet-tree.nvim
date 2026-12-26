@@ -207,7 +207,9 @@ function M.build(sln_path)
       id = "dotnet:sln:" .. sln_path,
       name = sln.name,
       type = "directory",
-      path = sln_path,
+      -- A directory is no file of the tree's: with a path, every file written
+      -- below it would count as listed (refresh.lua)
+      path = not sln.virtual and sln_path or nil,
       extra = { kind = "solution", sln = sln },
       children = roots,
     },
@@ -216,6 +218,9 @@ function M.build(sln_path)
   -- Painting the known status runs no git; a failure here is a bug, reported
   -- once rather than taking the tree down with it.
   local git = require("dotnet-tree.git")
+  if sln.limit then
+    git.warn_once("search-" .. sln.dir, require("dotnet-tree.parser.virtual").limit_message(sln.limit))
+  end
   local painted, paint_err = pcall(git.apply_to_tree, items, sln.dir)
   if not painted then
     git.warn_once("git-apply", "painting git status failed: " .. tostring(paint_err))

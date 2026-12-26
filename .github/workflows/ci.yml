@@ -73,6 +73,7 @@ jobs:
                   'dotnet-tree.commands',
                   'dotnet-tree.components',
                   'dotnet-tree.parser.solution',
+                  'dotnet-tree.parser.virtual',
                   'dotnet-tree.parser.xml',
                   'dotnet-tree.parser.sln',
                   'dotnet-tree.parser.slnx',

@@ -92,9 +92,7 @@ function M.check()
       M.check_solution(sln)
     end
   else
-    warn("no .sln/.slnx found under " .. cwd, {
-      "Open Neovim at the repository root, or press `,s` in the tree to pick one.",
-    })
+    solutions = M.check_directory(cwd)
   end
 
   M.check_functions(solutions)
@@ -109,6 +107,48 @@ function M.check()
       })
     end
   end
+end
+
+--- No solution in `cwd`: what the tree shows instead. Returns what it opens, for
+--- the checks of its projects: `cwd` itself, or nothing.
+---@param cwd string
+---@return string[]
+function M.check_directory(cwd)
+  local virtual = require("dotnet-tree.parser.virtual")
+  local found, reason = virtual.search(cwd)
+  if not found then
+    warn(("no .sln/.slnx found under %s, and %s"):format(cwd, reason), {
+      "Open Neovim at the repository root.",
+    })
+    return {}
+  end
+  local limit = virtual.limit_message(found.limit)
+  if limit then
+    warn(limit, { "Open Neovim further down, or create a solution." })
+  end
+  local unreadable = virtual.unreadable_message(found.unreadable)
+  if unreadable then
+    warn(unreadable)
+  end
+  if #found.solutions > 0 then
+    ok(
+      ("no .sln/.slnx in %s itself; `,s` in the tree offers those below: %s"):format(
+        cwd,
+        table.concat(found.solutions, ", ")
+      )
+    )
+  end
+  if #found.projects == 0 then
+    warn("no .sln/.slnx or project file found under " .. cwd, {
+      "Open Neovim at the repository root.",
+    })
+    return {}
+  end
+  local persisted = require("dotnet-tree.store").get(cwd)
+  if not (persisted and vim.fn.filereadable(persisted) == 1) then
+    ok(("no .sln/.slnx: the tree shows the %d project(s) below %s"):format(#found.projects, cwd))
+  end
+  return { cwd }
 end
 
 --- One solution found: whether it can be read, and whether the projects it
