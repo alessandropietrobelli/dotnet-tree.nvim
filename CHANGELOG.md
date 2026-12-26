@@ -81,6 +81,9 @@ mappings may land in a minor release; they will always be listed here.
   list it in the `.fsproj`; it used to create a C# file
   ([#58](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/58))
 - Symlinks are listed among the files by name; they could end up anywhere
+- The Dependencies, Packages, Projects and Frameworks nodes, and each framework,
+  have an icon; they never did. So do the git markers where neo-tree's
+  configuration gives none
 
 ## [0.4.1] - 2026-12-26
 
