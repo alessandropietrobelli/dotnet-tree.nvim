@@ -95,6 +95,39 @@ local function ancestors(tree, id)
   return chain
 end
 
+--- Remembers which node the cursor is on and how far down the window it is.
+--- The function returned puts both back after a rebuild: neo-tree keeps the
+--- line number, which is another node's once files above it come or go. A node
+--- no longer in the tree leaves the cursor where neo-tree put it.
+---@param state table neo-tree state
+---@return fun()
+function M.save_view(state)
+  local function nothing() end
+  local win = state.winid
+  if not state.tree or not require("neo-tree.ui.renderer").window_exists(state) then
+    return nothing
+  end
+  local view = vim.api.nvim_win_call(win, vim.fn.winsaveview)
+  local node = state.tree:get_node(view.lnum)
+  if not node then
+    return nothing
+  end
+  local id = node:get_id()
+  return function()
+    if state.winid ~= win or not vim.api.nvim_win_is_valid(win) then
+      return
+    end
+    local _, lnum = state.tree:get_node(id)
+    if lnum then
+      view.topline = math.max(1, view.topline + lnum - view.lnum)
+      view.lnum = lnum
+      vim.api.nvim_win_call(win, function()
+        vim.fn.winrestview(view)
+      end)
+    end
+  end
+end
+
 --- Expands the nodes above `id` and moves the tree cursor onto it.
 ---
 --- With `opts.follow`, the editor keeps the focus, and unless

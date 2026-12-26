@@ -5,6 +5,8 @@
 -- which files are listed, or how, is a stage of its own between `scan` and
 -- `to_nodes`, working on entries: node ids and `extra` are only decided in
 -- `to_nodes`.
+local snapshot = require("dotnet-tree.snapshot")
+
 local M = {}
 
 --- Directories never listed or searched, by name.
@@ -24,25 +26,19 @@ M.IGNORED_DIRS = { bin = true, obj = true, [".vs"] = true, [".git"] = true, node
 ---@return DotnetTreeEntry[]
 local function scan(dir, dirs)
   local entries = {}
-  local handle = vim.uv.fs_scandir(dir)
-  if not handle then
+  local found = snapshot.read_dir(dir)
+  if not found then
     return entries
   end
   table.insert(dirs, dir)
-  while true do
-    local name, ftype = vim.uv.fs_scandir_next(handle)
-    if not name then
-      break
-    end
-    if not M.IGNORED_DIRS[name] then
-      local path = dir .. "/" .. name
-      table.insert(entries, {
-        name = name,
-        path = path,
-        type = ftype,
-        children = ftype == "directory" and scan(path, dirs) or nil,
-      })
-    end
+  for _, item in ipairs(found) do
+    local path = dir .. "/" .. item.name
+    table.insert(entries, {
+      name = item.name,
+      path = path,
+      type = item.type,
+      children = item.type == "directory" and scan(path, dirs) or nil,
+    })
   end
   return entries
 end

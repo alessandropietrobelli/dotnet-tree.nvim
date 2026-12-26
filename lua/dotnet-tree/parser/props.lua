@@ -23,6 +23,7 @@
 -- framework written as `$(DefaultTfm)` stays unknown rather than being guessed
 -- at.
 
+local snapshot = require("dotnet-tree.snapshot")
 local xml = require("dotnet-tree.parser.xml")
 
 local M = {}
@@ -47,7 +48,8 @@ function M.find_up(start_dir, filename, stop_dir)
   while dir and dir ~= "" and guard > 0 do
     guard = guard - 1
     local candidate = dir .. "/" .. filename
-    if vim.fn.filereadable(candidate) == 1 then
+    -- Asked first because it also makes the tree notice a file created there
+    if snapshot.stamp(candidate) and vim.fn.filereadable(candidate) == 1 then
       return candidate
     end
     if stop_dir and dir == stop_dir then
@@ -166,16 +168,15 @@ function M.property(root, name)
   return value
 end
 
--- One props file, parsed once per (path, mtime): the frameworks it names and
+-- One props file, parsed once per (path, stamp): the frameworks it names and
 -- whether it chains upward.
 local function read_props(path)
-  local stat = vim.uv.fs_stat(path)
-  if not stat then
+  local stamp = snapshot.stamp(path)
+  if not stamp then
     return nil
   end
-  local mtime = stat.mtime.sec
   local cached = cache[path]
-  if not (cached and cached.mtime == mtime) then
+  if not (cached and cached.stamp == stamp) then
     local f = io.open(path, "r")
     if not f then
       return nil
@@ -184,7 +185,7 @@ local function read_props(path)
     f:close()
     local root = xml.parse(content)
     cached = {
-      mtime = mtime,
+      stamp = stamp,
       frameworks = M.frameworks(root),
       root_namespace = M.property(root, "RootNamespace"),
       imports_above = imports_file_above(root),
@@ -199,7 +200,7 @@ end
 -- upward, from the file it chains to.
 --
 -- The second return value is a stamp over every props file the walk actually
--- read, path and mtime, so a caller that caches a project can tell when any of
+-- read, path and stamp, so a caller that caches a project can tell when any of
 -- them changed underneath it -- adding a props file in a closer directory
 -- moves the whole chain. It is nil only when there is no props file above the
 -- project at all; the frameworks are nil whenever the chain named none.
@@ -218,7 +219,7 @@ function M.inherited_frameworks(dir)
     if not entry then
       break
     end
-    table.insert(stamp, path .. "@" .. entry.mtime)
+    table.insert(stamp, path .. "@" .. entry.stamp)
     if #entry.frameworks > 0 then
       return vim.deepcopy(entry.frameworks), table.concat(stamp, "|")
     end
@@ -242,7 +243,7 @@ end
 --- one. Written as it is, `$(...)` references included. The nearest file that
 --- sets it wins, as it does in MSBuild when the import comes first.
 ---
---- The second value is a stamp over the files read, path and mtime, for a
+--- The second value is a stamp over the files read, path and stamp, for a
 --- caller that caches what it found (see M.inherited_frameworks).
 ---@param dir string
 ---@return string|nil
@@ -258,7 +259,7 @@ function M.inherited_root_namespace(dir)
     if not entry then
       break
     end
-    table.insert(stamp, path .. "@" .. entry.mtime)
+    table.insert(stamp, path .. "@" .. entry.stamp)
     if entry.root_namespace then
       return entry.root_namespace, table.concat(stamp, "|")
     end
