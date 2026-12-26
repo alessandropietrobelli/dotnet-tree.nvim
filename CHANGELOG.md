@@ -9,6 +9,13 @@ mappings may land in a minor release; they will always be listed here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Pasting two files with the same name no longer loses one.** With files such
+  as two `appsettings.json` from different folders cut together, `p` moved both
+  to the same place and one replaced the other. The second is now left where it
+  is, still cut, with a message; the same goes for copies
+
 ## [0.4.0] - 2026-11-17
 
 ### Changed
