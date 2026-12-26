@@ -38,6 +38,7 @@ end
 ---@field projects string[] project files
 ---@field solutions string[] solution files, .slnx first
 ---@field dirs string[] the directories read, `root` first
+---@field unreadable string[] the directories that could not be read
 ---@field limit "depth"|"dirs"|nil the limit that left directories unread
 
 --- The project and solution files under `root`, level by level, so that the
@@ -53,7 +54,7 @@ function M.search(root)
     return nil, reason
   end
   local ignored = require("dotnet-tree.project_files").IGNORED_DIRS
-  local found = { projects = {}, solutions = {}, dirs = {} }
+  local found = { projects = {}, solutions = {}, dirs = {}, unreadable = {} }
   local sln = {}
   local queue, head = { { path = root, depth = 0 } }, 1
 
@@ -65,7 +66,12 @@ function M.search(root)
     local dir = queue[head]
     head = head + 1
     table.insert(found.dirs, dir.path)
-    local handle = vim.uv.fs_scandir(dir.path)
+    local handle, err = vim.uv.fs_scandir(dir.path)
+    if not handle and dir.depth == 0 then
+      return nil, ("the directory cannot be read (%s)"):format(err)
+    elseif not handle then
+      table.insert(found.unreadable, dir.path)
+    end
     while handle do
       local name, ftype = vim.uv.fs_scandir_next(handle)
       if not name then
@@ -126,6 +132,16 @@ local function tell_apart(projects, root)
   end
 end
 
+--- What the search left out because it could not read it, or nil.
+---@param unreadable string[]
+---@return string|nil
+function M.unreadable_message(unreadable)
+  if #unreadable > 0 then
+    local more = #unreadable > 1 and (" and %d more"):format(#unreadable - 1) or ""
+    return ("the search for projects could not read %s%s"):format(unreadable[1], more)
+  end
+end
+
 --- What the search of a parsed directory left out, or nil.
 ---@param limit "depth"|"dirs"|nil
 ---@return string|nil
@@ -150,8 +166,9 @@ function M.parse(root)
     return nil, ("no .sln/.slnx found under %s, and %s"):format(root, reason)
   end
   if #found.projects == 0 then
-    local limit = M.limit_message(found.limit)
-    return nil, ("no .sln/.slnx or project file found under %s%s"):format(root, limit and (": " .. limit) or "")
+    local message = "no .sln/.slnx or project file found under " .. root
+    local left_out = M.limit_message(found.limit) or M.unreadable_message(found.unreadable)
+    return nil, left_out and (message .. ": " .. left_out) or message
   end
 
   local projects, by_guid = {}, {}

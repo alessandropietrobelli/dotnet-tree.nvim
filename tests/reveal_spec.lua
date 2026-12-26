@@ -372,6 +372,8 @@ describe("source wiring", function()
     "dotnet-tree.tree",
     "dotnet-tree.nuget",
   }
+  -- The tree is a stand-in, but a solution file that is gone would be left
+  local EXISTING_SLN = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h") .. "/fixtures/Sample.slnx"
   local focused, subscriptions, source, notify, notified
 
   before_each(function()
@@ -421,7 +423,7 @@ describe("source wiring", function()
   end)
 
   it("navigate reveals a file by its node id, not by its path", function()
-    local state = { path = "/repo", dotnet_sln = "/repo/App.sln" }
+    local state = { path = "/repo", dotnet_sln = EXISTING_SLN }
     local done = false
     source.navigate(state, nil, "/repo/src/Api/Controllers/Users.cs", function()
       done = true
@@ -435,7 +437,7 @@ describe("source wiring", function()
   end)
 
   it("navigate keeps the index on the state, and ignores a file no node shows", function()
-    local state = { path = "/repo", dotnet_sln = "/repo/App.sln" }
+    local state = { path = "/repo", dotnet_sln = EXISTING_SLN }
     source.navigate(state, nil, "/repo/README.md")
     assert.same({}, focused)
     assert.same({}, notified)

@@ -23,6 +23,10 @@ mappings may land in a minor release; they will always be listed here.
 
 ### Fixed
 
+- **A solution file that goes away no longer leaves the tree empty.** After a checkout without
+  it, or a `.sln` migrated to `.slnx`, `R` and even reopening the tree only repeated
+  `cannot stat`. The tree now says so and shows another solution of the directory, or its
+  projects, and goes back when the file does
 - **Neovim 0.10 is the oldest version supported**, and the README, the help and
   `:checkhealth` say so: they said 0.9, where the tree could not open. On 0.10
   itself, commands that open a terminal without a folder of their own, such as

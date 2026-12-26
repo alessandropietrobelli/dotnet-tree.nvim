@@ -96,6 +96,38 @@ local function find_default_sln(cwd)
   return require("dotnet-tree.parser.solution").find(cwd)[1]
 end
 
+-- Decide what the tree has open (`state.dotnet_sln`), and return the solution
+-- file that was open until now when it is gone (a checkout, a `.sln` migrated
+-- to `.slnx`). It is kept in `state.dotnet_lost`, to go back to it when it
+-- returns.
+--
+-- With no solution file the directory itself is opened, for the projects
+-- below it. That is never remembered: a solution is looked for every time.
+---@param state table
+---@return string|nil gone
+local function resolve(state)
+  local lost = state.dotnet_lost
+  if lost and lost.cwd == state.path and vim.fn.filereadable(lost.sln) == 1 then
+    state.dotnet_sln, state.dotnet_lost = lost.sln, nil
+    return nil
+  end
+  local current = state.dotnet_sln
+  local gone = current and not vim.uv.fs_stat(current) and current or nil
+  if current and not gone and not require("dotnet-tree.parser.solution").is_virtual(current) then
+    return nil
+  end
+  if gone and not (lost and lost.cwd == state.path) then
+    state.dotnet_lost = { sln = gone, cwd = state.path }
+  end
+  local persisted = require("dotnet-tree.store").get(state.path)
+  if persisted and vim.fn.filereadable(persisted) == 1 then
+    state.dotnet_sln = persisted
+  else
+    state.dotnet_sln = find_default_sln(state.path) or vim.fs.normalize(state.path)
+  end
+  return gone
+end
+
 function M.setup(config, _)
   local group = vim.api.nvim_create_augroup("DotnetTreeAutoRefresh", { clear = true })
 
@@ -179,25 +211,17 @@ function M.navigate(state, path, path_to_reveal, callback, async)
   local renderer = require("neo-tree.ui.renderer")
   state.path = state.path or vim.fn.getcwd()
 
-  -- With no solution file the directory itself is opened, for the projects
-  -- below it. That is never remembered: a solution is looked for every time.
-  if not state.dotnet_sln or require("dotnet-tree.parser.solution").is_virtual(state.dotnet_sln) then
-    local persisted = require("dotnet-tree.store").get(state.path)
-    if persisted and vim.fn.filereadable(persisted) == 1 then
-      state.dotnet_sln = persisted
-    else
-      state.dotnet_sln = find_default_sln(state.path) or vim.fs.normalize(state.path)
-    end
-  end
-
+  local gone = resolve(state)
   local tree = require("dotnet-tree.tree")
   local items, err = tree.build(state.dotnet_sln)
   if not items then
+    -- Nothing is shown, so no event is to look anything up in the old tree
+    state.dotnet_index = nil
     local level = vim.log.levels.ERROR
     if require("dotnet-tree.parser.solution").is_virtual(state.dotnet_sln) then
       -- Nothing to open here: not an error, and nothing for the commands to act on
       level = vim.log.levels.WARN
-      state.dotnet_sln, state.dotnet_index = nil, nil
+      state.dotnet_sln = nil
     end
     vim.notify("[dotnet-tree] " .. tostring(err), level)
     renderer.show_nodes({}, state)
@@ -205,6 +229,11 @@ function M.navigate(state, path, path_to_reveal, callback, async)
       callback()
     end
     return
+  end
+
+  if gone and gone ~= state.dotnet_sln then
+    local message = "[dotnet-tree] %s is gone: showing %s"
+    vim.notify(message:format(gone, state.dotnet_sln), vim.log.levels.WARN)
   end
 
   local reveal = require("dotnet-tree.reveal")

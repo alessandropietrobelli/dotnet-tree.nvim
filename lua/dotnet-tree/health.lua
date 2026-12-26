@@ -126,6 +126,10 @@ function M.check_directory(cwd)
   if limit then
     warn(limit, { "Open Neovim further down, or create a solution." })
   end
+  local unreadable = virtual.unreadable_message(found.unreadable)
+  if unreadable then
+    warn(unreadable)
+  end
   if #found.solutions > 0 then
     ok(
       ("no .sln/.slnx in %s itself; `,s` in the tree offers those below: %s"):format(

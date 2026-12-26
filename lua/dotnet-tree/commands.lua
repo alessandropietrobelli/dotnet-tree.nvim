@@ -141,15 +141,39 @@ function M.open(state)
   end
 end
 
+local function warn(message)
+  vim.notify("[dotnet-tree] " .. message, vim.log.levels.WARN)
+end
+
+-- Open `sln` and remember it for `cwd`, or with nil the projects below `cwd`
+local function choose_solution(state, cwd, sln)
+  local store = require("dotnet-tree.store")
+  if sln then
+    store.set(cwd, sln)
+  else
+    store.forget(cwd)
+  end
+  -- A choice is not undone by a solution that went away and comes back
+  state.dotnet_sln, state.dotnet_lost = sln, nil
+  require("dotnet-tree").navigate(state)
+end
+
 -- `,s` in a directory with no solution file of its own: the projects below it,
 -- as long as there are any, and the solutions further down. Even a single one
 -- is asked about: the choice is remembered, and takes the place of the
 -- projects shown. Choosing the projects forgets it.
 local function select_below(state, cwd)
-  local found = require("dotnet-tree.parser.virtual").search(cwd) or { projects = {}, solutions = {} }
+  local virtual = require("dotnet-tree.parser.virtual")
+  local found, reason = virtual.search(cwd)
+  if not found then
+    warn("no .sln/.slnx found, and " .. reason)
+    return
+  end
+  local limit = virtual.limit_message(found.limit)
+  local suffix = limit and (": " .. limit) or ""
   local showing_one = state.dotnet_sln and not require("dotnet-tree.parser.solution").is_virtual(state.dotnet_sln)
   if #found.solutions == 0 and not showing_one then
-    vim.notify("[dotnet-tree] no .sln/.slnx found", vim.log.levels.WARN)
+    warn("no .sln/.slnx found" .. suffix)
     return
   end
   local options = vim.list_extend({}, found.solutions)
@@ -158,22 +182,16 @@ local function select_below(state, cwd)
     table.insert(options, 1, projects)
   end
   if #options == 0 then
-    vim.notify("[dotnet-tree] no .sln/.slnx or project file found", vim.log.levels.WARN)
+    warn("no .sln/.slnx or project file found" .. suffix)
     return
   end
+  if limit then
+    warn(limit)
+  end
   vim.ui.select(options, { prompt = "Select solution:" }, function(choice)
-    if not choice then
-      return
+    if choice then
+      choose_solution(state, cwd, choice ~= projects and choice or nil)
     end
-    local store = require("dotnet-tree.store")
-    if choice == projects then
-      store.forget(cwd)
-      state.dotnet_sln = nil
-    else
-      store.set(cwd, choice)
-      state.dotnet_sln = choice
-    end
-    require("dotnet-tree").navigate(state)
   end)
 end
 
@@ -185,18 +203,13 @@ function M.select_solution(state)
     return
   end
   if #slns == 1 then
-    state.dotnet_sln = slns[1]
-    require("dotnet-tree.store").set(cwd, slns[1])
-    require("dotnet-tree").navigate(state)
+    choose_solution(state, cwd, slns[1])
     return
   end
   vim.ui.select(slns, { prompt = "Select solution:" }, function(choice)
-    if not choice then
-      return
+    if choice then
+      choose_solution(state, cwd, choice)
     end
-    state.dotnet_sln = choice
-    require("dotnet-tree.store").set(cwd, choice)
-    require("dotnet-tree").navigate(state)
   end)
 end
 
@@ -306,10 +319,6 @@ local function solution_target(state)
   elseif extra.kind == "file" and extra.sln_folder then
     return { guid = extra.sln_folder }
   end
-end
-
-local function warn(message)
-  vim.notify("[dotnet-tree] " .. message, vim.log.levels.WARN)
 end
 
 local function info(message)
