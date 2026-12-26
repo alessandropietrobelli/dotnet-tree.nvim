@@ -641,6 +641,98 @@ describe("file operations from the tree", function()
     end)
   end)
 
+  describe("on a file with others nested under it", function()
+    local parent, code, style
+
+    before_each(function()
+      parent = file(write(dir .. "/src/Api/Pages/M.razor", ""))
+      code = file(write(dir .. "/src/Api/Pages/M.razor.cs", ""))
+      style = file(write(dir .. "/src/Api/Pages/M.razor.css", ""))
+      parent.extra.nested = { code.path, style.path }
+    end)
+
+    local function pages()
+      return vim.fn.readdir(dir .. "/src/Api/Pages")
+    end
+
+    it("renames and moves it alone, and says which files stay", function()
+      inputs = { "N.razor" }
+      commands.rename(state_on(parent))
+      assert.are.same({ "M.razor.cs", "M.razor.css", "N.razor" }, pages())
+      assert.is_true(said("not saved yet: :wa); nested files stay: M.razor.cs, M.razor.css"))
+      messages, inputs = {}, { "O.css" }
+      commands.rename(state_on(style))
+      assert.is_false(said("nested files stay"))
+    end)
+
+    it("deletes it alone, and says which files stay before it does", function()
+      commands.delete(state_on(parent))
+      assert.are.equal("Delete M.razor? The nested files stay: M.razor.cs, M.razor.css.", confirms[1])
+      assert.are.same({ "M.razor.cs", "M.razor.css" }, pages())
+      package.loaded["neo-tree.ui.inputs"].confirm = function(_, cb)
+        cb(false)
+      end
+      code.extra.nested = { style.path }
+      commands.delete(state_on(code))
+      assert.are.same({ "M.razor.cs", "M.razor.css" }, pages())
+    end)
+
+    it("takes from a selection only what is selected, and names the rest", function()
+      commands.delete_visual(state_on(parent), { parent, code })
+      assert.are.equal("Delete M.razor, M.razor.cs? The nested files stay: M.razor.css.", confirms[1])
+      assert.are.same({ "M.razor.css" }, pages())
+    end)
+
+    it("does not say a file stays that the same paste moves", function()
+      local state = state_on(parent)
+      commands.cut_to_clipboard_visual(state, { parent, code, style })
+      state.tree = state_on({ name = "Api", extra = { kind = "project", project = { path = project } } }).tree
+      commands.paste_from_clipboard(state)
+      assert.are.same({}, pages())
+      assert.is_false(said("nested files stay"))
+    end)
+
+    it("does not say a file stays that went after the parent was cut", function()
+      local state = state_on(parent)
+      commands.cut_to_clipboard(state)
+      vim.fn.delete(code.path)
+      state.tree = state_on({ name = "Api", extra = { kind = "project", project = { path = project } } }).tree
+      commands.paste_from_clipboard(state)
+      assert.is_true(said("nested files stay: M.razor.css"))
+    end)
+
+    it("asks once before it deletes", function()
+      local fs_actions, noconfirm = package.loaded["neo-tree.sources.filesystem.lib.fs_actions"], nil
+      fs_actions.delete_node = function(_, _, given)
+        noconfirm = given
+      end
+      commands.delete(state_on(parent))
+      assert.are.equal(1, #confirms)
+      assert.is_true(noconfirm)
+    end)
+
+    it("counts them when they are many", function()
+      parent.extra.nested = vim.tbl_map(function(name)
+        return write(dir .. "/src/Api/" .. name, "")
+      end, { "1", "2", "3", "4" })
+      commands.delete(state_on(parent))
+      assert.matches("stay: 1, 2, 2 more.", confirms[1], 1, true)
+    end)
+
+    it("creates and pastes beside a nested file", function()
+      inputs = { "New.cs", "Sub" }
+      code.get_parent_id = function()
+        return "parent"
+      end
+      commands.add(state_on(code))
+      commands.add_directory(state_on(code))
+      local state = state_on(code)
+      state.dotnet_clipboard = { action = "copy", targets = { { path = dir .. "/src/Api/Foo.cs" } } }
+      commands.paste_from_clipboard(state)
+      assert.are.same({ "Foo.cs", "M.razor", "M.razor.cs", "M.razor.css", "New.cs", "Sub" }, pages())
+    end)
+  end)
+
   describe("on a file another project links", function()
     before_each(function()
       write(

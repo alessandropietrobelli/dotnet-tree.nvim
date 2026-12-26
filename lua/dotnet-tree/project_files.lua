@@ -3,11 +3,12 @@
 -- `M.build` runs in stages: `scan` reads the project directory into plain
 -- entries, `mark_excluded` marks those the project leaves out, `add_links`
 -- adds the files it links from elsewhere, `place` finds where an F# project
--- compiles each, `order` sorts them, and `to_nodes` makes them nodes. What
--- changes which files are listed, or how, is a stage of its own between `scan`
--- and `to_nodes`, working on entries: node ids and `extra` are only decided in
--- `to_nodes`.
+-- compiles each, `order` sorts them, `nesting.nest` puts related files under
+-- one of them, and `to_nodes` makes them nodes. What changes which files are
+-- listed, or how, is a stage of its own between `scan` and `to_nodes`, working
+-- on entries: node ids and `extra` are only decided in `to_nodes`.
 local items_parser = require("dotnet-tree.parser.items")
+local nesting = require("dotnet-tree.nesting")
 local props = require("dotnet-tree.parser.props")
 local snapshot = require("dotnet-tree.snapshot")
 
@@ -46,7 +47,7 @@ end
 ---@field name string
 ---@field path string|nil nil for a folder that exists only in link paths
 ---@field type string as `fs_scandir_next` gives it: "directory", "file", "link"
----@field children DotnetTreeEntry[]|nil of a directory
+---@field children DotnetTreeEntry[]|nil of a directory, or the files nested under a file
 ---@field excluded boolean|nil on disk, but left out of the project
 ---@field link string|nil its place in the project, when that is not where it is on disk
 ---@field missing boolean|nil a linked file that is not on disk
@@ -297,6 +298,15 @@ local function order(entries)
   end
 end
 
+-- The paths of the files nested under a file, at any depth
+local function paths_below(entries, into)
+  for _, entry in ipairs(entries) do
+    table.insert(into, entry.path)
+    paths_below(entry.children or {}, into)
+  end
+  return into
+end
+
 ---@param entries DotnetTreeEntry[]
 ---@param id_prefix string
 ---@return table[]
@@ -316,7 +326,12 @@ local function to_nodes(entries, id_prefix)
       name = entry.name,
       type = is_dir and "directory" or "file",
       path = entry.path,
-      extra = { kind = kind, excluded = entry.excluded, missing = entry.missing },
+      extra = {
+        kind = kind,
+        excluded = entry.excluded,
+        missing = entry.missing,
+        nested = not is_dir and entry.children and paths_below(entry.children, {}) or nil,
+      },
       children = entry.children and to_nodes(entry.children, id_prefix),
     })
   end
@@ -329,9 +344,10 @@ end
 ---@param proj table a project from parser/solution.lua
 ---@param csproj table the same project from parser/csproj.lua
 ---@param walk DotnetTreeWalk|nil shared by the projects of a tree
+---@param nesting_rules DotnetTreeNestingRules|nil from nesting.rules
 ---@return table[] nodes
 ---@return string[] dirs
-function M.build(proj, csproj, walk)
+function M.build(proj, csproj, walk, nesting_rules)
   walk = walk or M.new_walk()
   local dirs = {}
   local entries = scan(csproj.dir, dirs, walk)
@@ -353,6 +369,10 @@ function M.build(proj, csproj, walk)
     if entries[i].path == proj.path then
       table.remove(entries, i)
     end
+  end
+  -- After that, or what nests under the project file would go with it
+  if nesting_rules then
+    nesting.nest(entries, nesting_rules)
   end
   return to_nodes(entries, "dotnet:proj:" .. proj.guid), dirs
 end

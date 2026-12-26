@@ -90,7 +90,8 @@ in the diff. Close the issue in the last line, as `Closes #41`.
 |---|---|
 | `lua/dotnet-tree/init.lua` | the neo-tree source: `default_config`, `setup`, `navigate` |
 | `lua/dotnet-tree/tree.lua` | builds the node list from a parsed solution |
-| `lua/dotnet-tree/project_files.lua` | the files under a project node, in stages: scan the disk, mark excluded files, add linked ones, place F# files in compile order, order, make nodes |
+| `lua/dotnet-tree/project_files.lua` | the files under a project node, in stages: scan the disk, mark excluded files, add linked ones, place F# files in compile order, order, nest, make nodes |
+| `lua/dotnet-tree/nesting.lua` | which files go under another one: the built-in rules, and the matcher for those of the `nesting` option |
 | `lua/dotnet-tree/snapshot.lua` | what a build read from disk, and whether it changed since; how to make another file or directory count is at its top |
 | `lua/dotnet-tree/refresh.lua` | what each event redoes: a redraw, a git fetch, a look at the disk, a rebuild |
 | `lua/dotnet-tree/commands.lua` | window mappings and dotnet CLI actions |

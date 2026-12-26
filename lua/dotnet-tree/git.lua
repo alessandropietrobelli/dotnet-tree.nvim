@@ -261,15 +261,22 @@ local function apply(items, status_map)
       child_changes = apply(item.children, status_map)
     end
 
-    if not own and child_changes then
+    -- Of a file, those are the files nested under it: shown apart from its own
+    -- status, and only while they are hidden
+    local is_file = item.type == "file"
+    if child_changes and (is_file or not own) then
       local children_codes = {}
       for _, c in ipairs(item.children or {}) do
-        if c.extra and c.extra.git_status and not is_link(c) then
-          table.insert(children_codes, c.extra.git_status)
+        if c.extra and (is_file or not is_link(c)) then
+          vim.list_extend(children_codes, { c.extra.git_status })
+          vim.list_extend(children_codes, { c.extra.git_below })
         end
       end
       local rolled = dir_status(children_codes)
-      if rolled then
+      if rolled and is_file then
+        item.extra = item.extra or {}
+        item.extra.git_below = rolled
+      elseif rolled then
         item.extra = item.extra or {}
         item.extra.git_status = rolled
         item.extra.git_rolled_up = true

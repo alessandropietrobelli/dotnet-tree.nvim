@@ -53,6 +53,22 @@ function M.icon(config, node, state)
   return dim_excluded(common.icon(config, node, state), node)
 end
 
+--- neo-tree draws an expander only when its own file nesting is set up. Here a
+--- file with others under it has one unless `with_expanders` says otherwise,
+--- or nothing would tell it from the rest.
+function M.indent(config, node, state)
+  if config.with_expanders == nil and node.extra and node.extra.nested then
+    config = setmetatable({ with_expanders = true }, { __index = config })
+  end
+  return common.indent(config, node, state)
+end
+
+-- The paths of the files nested under this one, while they are not shown
+local function hidden_files(node)
+  local nested = node.extra and node.extra.nested
+  return nested and not node:is_expanded() and nested or {}
+end
+
 local DEFAULT_SYMBOLS = {
   added = "✚",
   modified = "",
@@ -74,10 +90,13 @@ end
 
 function M.git_status(config, node, state)
   local code = node.extra and node.extra.git_status
+  local rolled_up = node.extra and node.extra.git_rolled_up
+  if not code and #hidden_files(node) > 0 then
+    code, rolled_up = node.extra.git_below, true
+  end
   if not code or code == "" then
     return { text = "" }
   end
-  local rolled_up = node.extra.git_rolled_up
 
   local symbols = resolve_symbols(state, config)
   local staged = code:sub(1, 1)
@@ -288,8 +307,13 @@ function M.diagnostics(config, node, state)
   end
 
   if (kind == "file" or kind == "linked_file" or kind == nil) and node.path then
-    local present = severities_for_path(get_diag_index(), node.path)
-    if not present or not next(present) then
+    local present = {}
+    for _, path in ipairs({ node.path, unpack(hidden_files(node)) }) do
+      for severity in pairs(severities_for_path(get_diag_index(), path) or {}) do
+        present[severity] = true
+      end
+    end
+    if not next(present) then
       return { text = "" }
     end
     local SEV_ICON = {

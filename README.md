@@ -48,6 +48,11 @@ This source renders that graph.
   not by name, and sources on disk that the project does not list are dimmed. A folder shows once, at
   its first file, so the order is approximate when its files are compiled in more than one run
   (`:help dotnet-tree-fsharp`)
+- **Related files nested** under the one they belong to: `appsettings.*.json` under
+  `appsettings.json`, `.razor.cs`, `.razor.css` and `.razor.js` under the `.razor`, `.cshtml.cs` and
+  `.cshtml.css` under the `.cshtml`, `.Designer.cs` under the `.resx`. `<cr>` opens the parent,
+  `<space>` expands it, and while collapsed it shows the diagnostics of what it hides, and its git
+  status when it has none of its own. Add your own rules, or turn it off, with [`nesting`](#configuration)
 - **LSP diagnostics** and **git status** propagated onto tree nodes — with a language server
   configured for background analysis over the whole solution (for example roslyn.nvim's
   `dotnet_analyzer_diagnostics_scope = "fullSolution"`), markers appear on files you have not
@@ -217,7 +222,7 @@ work as everywhere else.
 | Key | Action |
 |---|---|
 | `<cr>` / `o` / double-click | open node |
-| `<space>` | toggle node |
+| `<space>` | toggle node, also a file with others nested under it |
 | `R` | refresh tree |
 | `z` / `Z` | close all / expand all |
 | `?` | show help |
@@ -324,6 +329,15 @@ opts = {
       enabled = false,
       leave_dirs_open = false, -- close the folders a previous reveal or follow opened
     },
+    -- related files under one of them
+    nesting = {
+      enabled = true,
+      rules = { -- added to the built-in ones; the shape of neo-tree's nesting_rules
+        ts = { "js", "js.map" },
+        ["*.cs"] = { pattern = "^(.+)%.cs$", files = { "%1.*.cs" } },
+        ["*.resx"] = false, -- the key of a built-in rule removes it, or replaces it
+      },
+    },
     window = {
       position = "left",
       width = 40,
@@ -334,6 +348,9 @@ opts = {
   },
 }
 ```
+
+The built-in `nesting` rules have the keys `appsettings.json`, `*.razor`, `*.cshtml` and `*.resx`.
+neo-tree's own `nesting_rules` are for its filesystem source and are not used here.
 
 ## Troubleshooting
 
