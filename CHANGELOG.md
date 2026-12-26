@@ -16,9 +16,9 @@ mappings may land in a minor release; they will always be listed here.
   under a solution named after the directory, and everything on a project works as usual. `,B`
   and `,C` work when there is one project; removing a project, solution folders and solution
   items need a solution file. `,s` offers the solutions found further down, and the way back to
-  the projects, and a solution created in the directory takes over on the next refresh. The
-  search skips `bin`, `obj`, `node_modules` and dot directories, follows no symlink, stops at 8
-  levels or 5,000 directories, and does not run in the home directory or at the root of the disk
+  the projects, and a solution created in the directory takes over. The search skips `bin`,
+  `obj`, `node_modules` and dot directories, follows no symlink, stops at 8 levels or 5,000
+  directories, and does not run in the home directory or at the root of the disk
   ([#53](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/53))
 - **The tree notices changes made outside Neovim**: a `git checkout`, a
   `dotnet new`, files created, deleted or renamed by another program. When
@@ -26,7 +26,8 @@ mappings may land in a minor release; they will always be listed here.
   ends, it compares the disk with what it was built from and is rebuilt if
   that changed, once the changes have stopped. Open folders, the node under the
   cursor and the scroll position stay. `R` was needed before, also after
-  switching between two clean branches
+  switching between two clean branches. Without a solution file, a new project
+  or solution shows up the same way
   ([#52](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/52))
 - Saving `Directory.Build.props` rebuilds the tree, as saving
   `Directory.Packages.props` does

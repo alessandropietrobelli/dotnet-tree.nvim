@@ -180,7 +180,6 @@ describe("a directory without a solution", function()
       assert.are.equal(dir, sln.dir)
       assert.are.equal(dir, sln.path)
       assert.are.equal(dir, solution.dir(dir))
-      assert.are.same({ dir, dir .. "/src", dir .. "/src/Api" }, sln.searched)
       local proj = sln.projects[1]
       assert.are.same({ "Api", api, "csharp" }, { proj.name, proj.path, proj.kind })
       assert.are.equal("dirproj:" .. api, proj.guid)

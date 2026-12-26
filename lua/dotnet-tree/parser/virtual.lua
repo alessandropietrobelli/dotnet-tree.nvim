@@ -3,7 +3,10 @@
 -- `virtual = true`, so the tree and the commands read it like any other.
 --
 -- Nothing is cached: every parse searches again, so a new project shows up on
--- the next rebuild. The search is bounded for that reason.
+-- the next rebuild. The search is bounded for that reason. It reads through
+-- snapshot.lua, so that a project created later is noticed.
+
+local snapshot = require("dotnet-tree.snapshot")
 
 local M = {}
 
@@ -13,6 +16,25 @@ M.MAX_DEPTH = 8
 M.MAX_DIRS = 5000
 
 local KIND = { csproj = "csharp", fsproj = "fsharp", vbproj = "vbnet" }
+
+---@param name string
+---@return string lower case, "" for none
+local function extension(name)
+  return (name:match("%.(%w+)$") or ""):lower()
+end
+
+-- Whether an entry can change what the search finds: a project, a solution, or
+-- a directory to look into
+local function counts(name, ftype)
+  if ftype == "directory" then
+    return name:sub(1, 1) ~= "."
+  elseif ftype == "file" then
+    local ext = extension(name)
+    return KIND[ext] ~= nil or ext == "sln" or ext == "slnx"
+  end
+  -- Some file systems do not say what an entry is
+  return ftype == nil
+end
 
 local function same_file(a, b)
   return a ~= nil and b ~= nil and a.dev == b.dev and a.ino == b.ino
@@ -53,7 +75,6 @@ function M.search(root)
   if reason then
     return nil, reason
   end
-  local ignored = require("dotnet-tree.project_files").IGNORED_DIRS
   local found = { projects = {}, solutions = {}, dirs = {}, unreadable = {} }
   local sln = {}
   local queue, head = { { path = root, depth = 0 } }, 1
@@ -66,30 +87,24 @@ function M.search(root)
     local dir = queue[head]
     head = head + 1
     table.insert(found.dirs, dir.path)
-    local handle, err = vim.uv.fs_scandir(dir.path)
-    if not handle and dir.depth == 0 then
+    local entries, err = snapshot.read_dir(dir.path, counts)
+    if not entries and dir.depth == 0 then
       return nil, ("the directory cannot be read (%s)"):format(err)
-    elseif not handle then
+    elseif not entries then
       table.insert(found.unreadable, dir.path)
     end
-    while handle do
-      local name, ftype = vim.uv.fs_scandir_next(handle)
-      if not name then
-        break
-      end
+    for _, entry in ipairs(entries or {}) do
+      local name = entry.name
       local path = (dir.path:gsub("/$", "")) .. "/" .. name
-      -- Some file systems do not say what an entry is
-      ftype = ftype or (vim.uv.fs_lstat(path) or {}).type
-      if ftype == "directory" then
-        if not ignored[name] and name:sub(1, 1) ~= "." then
-          if dir.depth < M.MAX_DEPTH then
-            table.insert(queue, { path = path, depth = dir.depth + 1 })
-          else
-            found.limit = "depth"
-          end
+      local ftype = entry.type or (vim.uv.fs_lstat(path) or {}).type
+      if ftype == "directory" and counts(name, ftype) then
+        if dir.depth < M.MAX_DEPTH then
+          table.insert(queue, { path = path, depth = dir.depth + 1 })
+        else
+          found.limit = "depth"
         end
       elseif ftype == "file" then
-        local ext = (name:match("%.(%w+)$") or ""):lower()
+        local ext = extension(name)
         if KIND[ext] then
           table.insert(found.projects, path)
         elseif ext == "slnx" then
@@ -154,8 +169,7 @@ function M.limit_message(limit)
 end
 
 --- The projects below `root` as a solution named after it, or nil and why there
---- is none. Besides the usual fields it has `virtual`, `searched` (the
---- directories read) and `limit`.
+--- is none. Besides the usual fields it has `virtual` and `limit`.
 ---@param root string
 ---@return table|nil
 ---@return string|nil err
@@ -195,7 +209,6 @@ function M.parse(root)
     dir = root,
     projects = projects,
     by_guid = by_guid,
-    searched = found.dirs,
     limit = found.limit,
   }
 end

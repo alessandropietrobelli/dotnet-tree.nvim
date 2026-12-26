@@ -43,6 +43,15 @@ local function is_shown(state)
   return not ok or renderer.window_exists(state)
 end
 
+local rebuilding = false
+
+--- Whether the build in progress was started here, by an event, and not by
+--- the user.
+---@return boolean
+function M.is_rebuilding()
+  return rebuilding
+end
+
 -- Walk and parse again for the trees shown in this tab, keeping the focus
 -- where it was: neo-tree's refresh may move it into the tree window.
 local function rebuild_shown()
@@ -51,9 +60,11 @@ local function rebuild_shown()
     return
   end
   local prev_win = vim.api.nvim_get_current_win()
+  rebuilding = true
   guarded("rebuilding the tree", function()
     mgr.refresh(SOURCE)
   end)
+  rebuilding = false
   if vim.api.nvim_win_is_valid(prev_win) then
     pcall(vim.api.nvim_set_current_win, prev_win)
   end
@@ -207,13 +218,14 @@ local function run_check(check)
   end
   local states, changes, roots = {}, {}, {}
   mgr._for_each_state(SOURCE, function(state)
-    if is_shown(state) and state.dotnet_sln then
+    -- One that found nothing to open has no solution, but may find one now
+    if is_shown(state) then
       table.insert(states, state)
       local diff = state.dotnet_snapshot and require("dotnet-tree.snapshot").diff(state.dotnet_snapshot)
       if diff then
         table.insert(changes, diff)
       end
-      if state.dotnet_index then
+      if state.dotnet_index and state.dotnet_sln then
         roots[require("dotnet-tree.parser.solution").dir(state.dotnet_sln)] = true
       end
     end

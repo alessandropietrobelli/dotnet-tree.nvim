@@ -223,9 +223,13 @@ function M.navigate(state, path, path_to_reveal, callback, async)
 
   local gone = resolve(state)
   local items, err
+  local snapshot = require("dotnet-tree.snapshot")
   -- Kept when the build fails too, so that the solution coming back is noticed
-  state.dotnet_snapshot = require("dotnet-tree.snapshot").record(function()
+  state.dotnet_snapshot = snapshot.record(function()
     local dirs
+    if state.dotnet_lost then
+      snapshot.stamp(state.dotnet_lost.sln)
+    end
     items, err, dirs = require("dotnet-tree.tree").build(state.dotnet_sln)
     return dirs
   end)
@@ -241,7 +245,12 @@ function M.navigate(state, path, path_to_reveal, callback, async)
       level = vim.log.levels.WARN
       state.dotnet_sln = nil
     end
-    vim.notify("[dotnet-tree] " .. tostring(err), level)
+    -- Said again to whoever asks, not at every rebuild an event starts
+    local message = "[dotnet-tree] " .. tostring(err)
+    if message ~= state.dotnet_failure or not require("dotnet-tree.refresh").is_rebuilding() then
+      vim.notify(message, level)
+    end
+    state.dotnet_failure = message
     renderer.show_nodes({}, state)
     if callback then
       callback()
@@ -249,6 +258,7 @@ function M.navigate(state, path, path_to_reveal, callback, async)
     return
   end
 
+  state.dotnet_failure = nil
   if gone and gone ~= state.dotnet_sln then
     local message = "[dotnet-tree] %s is gone: showing %s"
     vim.notify(message:format(gone, state.dotnet_sln), vim.log.levels.WARN)

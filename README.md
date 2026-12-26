@@ -185,10 +185,11 @@ follows no symlink. It stops 8 directories deep or after 5,000 directories, and 
 not run in the home directory or at the root of the disk. `:checkhealth dotnet-tree` names a
 directory it could not read.
 
-Nothing about this is remembered: a solution file created in the directory is used from the next
-refresh (`R`). Solutions in subdirectories are offered by `,s`, and the one picked there is
-remembered for the working directory like any other; the same list has `Projects under <dir>/
-(no solution)`, which goes back to the projects and forgets it.
+Nothing about this is remembered: a solution file created in the directory is used as soon as the
+tree is rebuilt, by itself when Neovim gets the focus back, or with `R`. Solutions in
+subdirectories are offered by `,s`, and the one picked there is remembered for the working
+directory like any other; the same list has `Projects under <dir>/ (no solution)`, which goes back
+to the projects and forgets it.
 
 When the solution file shown goes away, after a checkout for example, the tree says so and shows
 another solution of the directory, or the projects. It goes back when the file does.

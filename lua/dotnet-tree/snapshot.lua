@@ -10,7 +10,8 @@
 --   a file          ask `M.stamp(path)` before reading it, or in place of
 --                   checking that it exists
 --   a directory     list it with `M.read_dir(path)`, or add its path to the
---                   set `tree.build` returns
+--                   set `tree.build` returns. When only some of its entries
+--                   can matter, say which with `M.read_dir(path, counts)`
 -- Both take the time before the content is read: a change made in between is
 -- then seen as a change, at worst one rebuild too many.
 local M = {}
@@ -20,6 +21,9 @@ local M = {}
 ---@field nsec integer
 ---@field size integer
 ---@field listing string|nil of a directory: its entries, without the ignored ones
+---@field counts DotnetTreeCounts|nil of a directory: which entries are in `listing`, nil for all
+
+---@alias DotnetTreeCounts fun(name: string, ftype: string|nil): boolean
 
 ---@alias DotnetTreeSnapshot table<string, DotnetTreeStat|false> by path; false where nothing was
 
@@ -62,14 +66,15 @@ end
 ---@field type string as `fs_scandir_next` gives it: "directory", "file", "link"
 
 -- The entries of `path` the tree could list, and the same as one string; nil
--- when it cannot be read.
+-- and the error when it cannot be read.
 ---@param path string
+---@param counts DotnetTreeCounts|nil
 ---@return DotnetTreeDirEntry[]|nil
----@return string|nil
-local function list(path)
-  local handle = vim.uv.fs_scandir(path)
+---@return string
+local function list(path, counts)
+  local handle, err = vim.uv.fs_scandir(path)
   if not handle then
-    return nil
+    return nil, err
   end
   local ignored = require("dotnet-tree.project_files").IGNORED_DIRS
   local entries, lines = {}, {}
@@ -78,7 +83,7 @@ local function list(path)
     if not name then
       break
     end
-    if not ignored[name] then
+    if not ignored[name] and (not counts or counts(name, ftype)) then
       table.insert(entries, { name = name, type = ftype })
       table.insert(lines, name .. "/" .. (ftype or ""))
     end
@@ -87,20 +92,30 @@ local function list(path)
   return entries, table.concat(lines, "\n")
 end
 
+---@param stat DotnetTreeStat|false|nil
+---@return boolean
+local function listed_whole(stat)
+  return stat and stat.listing ~= nil and stat.counts == nil or false
+end
+
 --- The entries of a directory, without the ignored ones (bin, obj, ...), in no
---- particular order; nil when it cannot be read.
+--- particular order; nil and the error when it cannot be read. With `counts`,
+--- only the entries it accepts, and only those make the tree build again.
 ---@param path string
+---@param counts DotnetTreeCounts|nil
 ---@return DotnetTreeDirEntry[]|nil
-function M.read_dir(path)
+---@return string|nil err
+function M.read_dir(path, counts)
   local stat = recording and read_stat(path)
-  local entries, listing = list(path)
-  if recording then
-    if stat then
-      stat.listing = listing
+  local entries, listing = list(path, counts)
+  -- A project directory is searched for projects and listed too: all count
+  if recording and not (counts and listed_whole(recording[path])) then
+    if stat and entries then
+      stat.listing, stat.counts = listing, counts
     end
     recording[path] = stat
   end
-  return entries
+  return entries, not entries and listing or nil
 end
 
 --- Run `build` and return the snapshot of what it read. `build` may return a
@@ -113,7 +128,7 @@ function M.record(build)
   local ok, dirs = xpcall(build, debug.traceback)
   if ok then
     for dir in pairs(dirs or {}) do
-      if not (snapshot[dir] and snapshot[dir].listing) then
+      if not listed_whole(snapshot[dir]) then
         M.read_dir(dir)
       end
     end
@@ -141,7 +156,7 @@ function M.diff(snapshot)
     if old and new then
       same = old.nsec == new.nsec and old.sec == new.sec and old.size == new.size
       if not same and old.listing then
-        local _, listing = list(path)
+        local _, listing = list(path, old.counts)
         if listing == old.listing then
           old.sec, old.nsec, old.size = new.sec, new.nsec, new.size
           same = true

@@ -172,6 +172,36 @@ describe("changes outside Neovim", function()
     assert.is_truthy(node(":net9.0"))
   end)
 
+  it("reads a .sln and a packages file again when edited within the same second", function()
+    local function edit(rel, lines, time)
+      vim.uv.fs_utime(write(rel, lines), time, time)
+    end
+    local function sln(name)
+      local line = 'Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "%s", "%s\\%s.csproj", "{%s}"'
+      return { line:format(name, name, name, "11111111-1111-1111-1111-111111111111"), "EndProject" }
+    end
+    local function packages(version)
+      return { '<Project><ItemGroup><PackageVersion Include="Pkg" Version="' .. version .. '" /></ItemGroup></Project>' }
+    end
+    vim.fn.delete(dir .. "/App.slnx")
+    local uses_pkg = { '<Project><ItemGroup><PackageReference Include="Pkg" /></ItemGroup></Project>' }
+    write("Api/Api.csproj", uses_pkg)
+    write("Lib/Lib.csproj", uses_pkg)
+    edit("App.sln", sln("Api"), 1700000000.1)
+    edit("Directory.Packages.props", packages("1.0.0"), 1700000000.1)
+    show()
+    assert.is_truthy(node(":Pkg").name:find("1.0.0", 1, true))
+    after(function()
+      edit("Directory.Packages.props", packages("2.0.0"), 1700000000.6)
+    end)
+    assert.is_truthy(node(":Pkg").name:find("2.0.0", 1, true))
+    assert.is_truthy(node("/Api/Program.cs"))
+    after(function()
+      edit("App.sln", sln("Lib"), 1700000000.6)
+    end)
+    assert.is_nil(node("/Api/Program.cs"))
+  end)
+
   it("notices files created, deleted and renamed, at any level", function()
     show()
     assert.are.equal(
@@ -219,19 +249,124 @@ describe("changes outside Neovim", function()
     assert.is_nil(node(":net9.0"))
   end)
 
-  it("notices the solution going away and coming back", function()
-    show()
-    local notify = vim.notify
-    vim.notify = function() end
-    after(function()
-      vim.uv.fs_rename(dir .. "/App.slnx", dir .. "/App.bak")
+  describe("to what is open", function()
+    local notify, messages
+
+    before_each(function()
+      notify, messages = vim.notify, {}
+      vim.notify = function(msg)
+        table.insert(messages, msg)
+      end
     end)
-    vim.notify = notify
-    assert.is_nil(node("/Program.cs"))
-    after(function()
-      vim.uv.fs_rename(dir .. "/App.bak", dir .. "/App.slnx")
+
+    after_each(function()
+      vim.notify = notify
     end)
-    assert.is_truthy(node("/Program.cs"))
+
+    local function move(from, to)
+      return function()
+        assert(vim.uv.fs_rename(dir .. "/" .. from, dir .. "/" .. to))
+      end
+    end
+
+    local function opened()
+      local sln = state().dotnet_sln
+      return sln and vim.fs.basename(sln)
+    end
+
+    it("shows the projects while the solution is gone, saying so once", function()
+      show()
+      after(move("App.slnx", "App.bak"))
+      assert.are.equal(dir, state().dotnet_sln)
+      assert.is_truthy(node("/Program.cs"))
+      after(function()
+        write("Api/New.cs")
+      end)
+      after(function() end)
+      assert.are.equal(1, #messages, vim.inspect(messages))
+      assert.matches("App.slnx is gone", messages[1], 1, true)
+      after(move("App.bak", "App.slnx"))
+      assert.are.equal("App.slnx", opened())
+    end)
+
+    it("goes back to the solution from the one that stood in for it", function()
+      write("Zed.slnx", { "<Solution />" })
+      show()
+      after(move("App.slnx", "App.bak"))
+      assert.are.equal("Zed.slnx", opened())
+      after(move("App.bak", "App.slnx"))
+      assert.are.equal("App.slnx", opened())
+    end)
+
+    it("notices a project created where there is no solution, but no other file", function()
+      vim.fn.delete(dir .. "/App.slnx")
+      write("docs/a.md")
+      show()
+      assert.are.equal(
+        1,
+        after(function()
+          write("Lib/Lib.csproj", csproj())
+        end)
+      )
+      assert.is_truthy(node("/Lib/Lib.csproj"))
+      assert.are.equal(
+        0,
+        after(function()
+          write("docs/b.md")
+          write("README.md")
+        end)
+      )
+      -- In a project every file counts
+      assert.are.equal(
+        1,
+        after(function()
+          write("Lib/New.cs")
+        end)
+      )
+      assert.is_truthy(node("/Lib/New.cs"))
+    end)
+
+    it("notices a solution created where there was none", function()
+      vim.fn.delete(dir .. "/App.slnx")
+      show()
+      assert.are.equal(dir, state().dotnet_sln)
+      after(function()
+        write("New.slnx", { "<Solution>", '  <Project Path="Api/Api.csproj" />', "</Solution>" })
+      end)
+      assert.are.equal("New.slnx", opened())
+    end)
+
+    it("notices the first project of a directory that had nothing", function()
+      vim.fn.delete(dir .. "/App.slnx")
+      vim.fn.delete(dir .. "/Api", "rf")
+      show()
+      assert.is_nil(opened())
+      after(function()
+        write("Api/Api.csproj", csproj())
+      end)
+      assert.is_truthy(node("/Api/Api.csproj"))
+    end)
+
+    it("notices the only project coming back, and says once that it is gone", function()
+      vim.fn.delete(dir .. "/App.slnx")
+      show()
+      after(move("Api/Api.csproj", "Api/Api.bak"))
+      assert.is_nil(node("/Program.cs"))
+      -- A directory more is a reason to search again, not to repeat the outcome
+      assert.are.equal(
+        1,
+        after(function()
+          write("docs/a.md")
+        end)
+      )
+      assert.are.equal(1, #messages, vim.inspect(messages))
+      require("dotnet-tree").navigate(state())
+      assert.are.equal(2, #messages, "R says it again")
+      after(move("Api/Api.bak", "Api/Api.csproj"))
+      assert.is_truthy(node("/Program.cs"))
+      after(move("Api/Api.csproj", "Api/Api.bak"))
+      assert.are.equal(3, #messages, "a new outcome is said")
+    end)
   end)
 
   it("does not build for bin and obj, created or written, nor for a file saved again", function()
@@ -380,6 +515,24 @@ describe("changes outside Neovim", function()
     assert.are.equal(1, refreshes)
   end)
 
+  it("gives up when every rebuild finds the disk changed again", function()
+    refresh.settle_ms = 4
+    show()
+    local counted, written = tree.build, 0
+    tree.build = function(...)
+      local items, err, dirs = counted(...)
+      written = written + 1
+      write(("Api/Again%d.cs"):format(written))
+      return items, err, dirs
+    end
+    assert.are.equal(
+      4,
+      after(function()
+        write("Api/New.cs")
+      end)
+    )
+  end)
+
   it("keeps expanded folders, the node under the cursor and the scroll position", function()
     for i = 1, 80 do
       write(("Api/Services/S%02d.cs"):format(i))
@@ -412,6 +565,32 @@ end)
 
 describe("snapshot", function()
   local snapshot = require("dotnet-tree.snapshot")
+
+  it("counts every entry of a directory that is both listed and searched, in any order", function()
+    local function projects_only(name)
+      return name:match("proj$") ~= nil
+    end
+    local builds = {
+      function(dir)
+        snapshot.read_dir(dir)
+        snapshot.read_dir(dir, projects_only)
+      end,
+      function(dir)
+        snapshot.read_dir(dir, projects_only)
+        return { [dir] = true }
+      end,
+    }
+    for _, build in ipairs(builds) do
+      local dir = vim.fs.normalize(vim.fn.tempname())
+      vim.fn.mkdir(dir, "p")
+      local taken = snapshot.record(function()
+        return build(dir)
+      end)
+      vim.fn.writefile({}, dir .. "/New.cs")
+      assert.is_string(snapshot.diff(taken))
+      vim.fn.delete(dir, "rf")
+    end
+  end)
 
   it("counts a directory given back by the build, and restores after an error", function()
     local dir = vim.fs.normalize(vim.fn.tempname())
