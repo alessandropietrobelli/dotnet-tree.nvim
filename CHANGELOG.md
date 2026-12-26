@@ -9,6 +9,13 @@ mappings may land in a minor release; they will always be listed here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Neovim 0.10 is the oldest version supported**, and the README, the help and
+  `:checkhealth` say so: they said 0.9, where the tree could not open. On 0.10
+  itself, commands that open a terminal without a folder of their own, such as
+  `dotnet add package`, run instead of failing with `E475`
+
 ## [0.4.1] - 2026-12-26
 
 ### Fixed

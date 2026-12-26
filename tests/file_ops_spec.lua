@@ -125,21 +125,27 @@ describe("lsp_files", function()
   -- `answer` is what request_sync returns: a response, or a function giving
   -- its values (nil and a reason, or an error)
   local function client(name, capabilities, answer)
+    -- Before Neovim 0.11 a client's functions are called without the client
+    local function callable(fn)
+      return vim.fn.has("nvim-0.11") == 1 and fn or function(...)
+        return fn(nil, ...)
+      end
+    end
     return {
       name = name,
       offset_encoding = "utf-16",
       server_capabilities = { workspace = { fileOperations = capabilities } },
-      request_sync = function(_, method, params)
+      request_sync = callable(function(_, method, params)
         table.insert(requests, { name = name, method = method, params = params })
         if type(answer) == "function" then
           return answer()
         end
         return answer
-      end,
-      notify = function(_, method, params)
+      end),
+      notify = callable(function(_, method, params)
         table.insert(notifications, { name = name, method = method, params = params })
         return true
-      end,
+      end),
     }
   end
 

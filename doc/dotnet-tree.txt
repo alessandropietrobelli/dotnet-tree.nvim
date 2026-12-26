@@ -35,7 +35,7 @@ tree plugin. See |dotnet-tree-installation|.
 ==============================================================================
 2. REQUIREMENTS                                 *dotnet-tree-requirements*
 
-  - Neovim >= 0.9
+  - Neovim >= 0.10
   - neo-tree.nvim              https://github.com/nvim-neo-tree/neo-tree.nvim
   - the `dotnet` CLI on $PATH, for the build/run/test/watch/add actions only
   - optional, for `,d` only: nvim-dap, and netcoredbg on $PATH or in mason

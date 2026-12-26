@@ -120,8 +120,7 @@ end
 --- that is not an IP, no socket left), which says nothing about Azurite.
 ---@param done fun(listening: boolean, problem: string|nil)
 function M.azurite_listening(done)
-  local uv = vim.uv or vim.loop
-  local tcp, timer = uv.new_tcp(), uv.new_timer()
+  local tcp, timer = vim.uv.new_tcp(), vim.uv.new_timer()
   if not tcp or not timer then
     if tcp then
       tcp:close()
