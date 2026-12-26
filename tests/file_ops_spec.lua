@@ -650,6 +650,44 @@ describe("file operations from the tree", function()
     assert.is_nil(target.dotnet_clipboard)
   end)
 
+  -- neo-tree moves in the background, so nothing is at the destination yet when
+  -- the second file is checked
+  it("does not paste two files with one name over each other", function()
+    local fs = package.loaded["neo-tree.sources.filesystem.lib.fs_actions"]
+    local queued = {}
+    for _, name in ipairs({ "move_node", "copy_node" }) do
+      local now = fs[name]
+      fs[name] = function(...)
+        local args = { ... }
+        table.insert(queued, function()
+          now(unpack(args))
+        end)
+      end
+    end
+    for _, action in ipairs({ "copy", "cut" }) do
+      local into = dir .. "/src/Api/" .. action
+      vim.fn.mkdir(into, "p")
+      local a = write(dir .. "/src/Api/A/Same.cs", "a")
+      local b = write(dir .. "/src/Api/B/same.cs", "b")
+      local state = state_on(file(a))
+      commands[action .. "_to_clipboard_visual"](state, { file(a), file(b) })
+      local target = state_on({ name = action, path = into, extra = { kind = "folder" } })
+      target.dotnet_clipboard = state.dotnet_clipboard
+      commands.paste_from_clipboard(target)
+      for _, run in ipairs(queued) do
+        run()
+      end
+      queued = {}
+      assert.are.equal("a", bytes(into .. "/Same.cs"))
+      assert.are.equal("b", bytes(b))
+      assert.is_true(said("same.cs was not pasted"))
+      messages = {}
+      if action == "cut" then
+        assert.are.equal(b, target.dotnet_clipboard.targets[1].path, "still there to paste elsewhere")
+      end
+    end
+  end)
+
   it("keeps a cut that did not move, and says why", function()
     local state = state_on(file(dir .. "/src/Api/Foo.cs"))
     commands.cut_to_clipboard(state)

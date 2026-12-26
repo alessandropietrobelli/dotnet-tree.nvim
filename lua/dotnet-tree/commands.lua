@@ -1447,9 +1447,18 @@ function M.paste_from_clipboard(state)
   if not dir then
     return
   end
+  -- neo-tree moves and copies in the background: the first of two files with one
+  -- name is not at `dest` yet when the second is checked, which would replace it.
+  -- Case is ignored, as many file systems do.
+  local taken = {}
   for _, target in ipairs(vim.list_slice(clip.targets)) do
     local dest = dir .. "/" .. tail(target)
-    if clip.action == "cut" then
+    local name = tail(target):lower()
+    if taken[name] then
+      local message = "%s was not pasted: %s is going there under the same name"
+      warn(message:format(display(target.path), display(taken[name])))
+    elseif clip.action == "cut" then
+      taken[name] = vim.uv.fs_stat(target.path) and target.path
       -- A cut is pasted once: each one leaves the clipboard when it has moved
       relocate(state, target, dest, "moved", function()
         for i, t in ipairs(clip.targets) do
@@ -1463,6 +1472,7 @@ function M.paste_from_clipboard(state)
         end
       end)
     else
+      taken[name] = vim.uv.fs_stat(target.path) and target.path
       duplicate(state, target, dest)
     end
   end
