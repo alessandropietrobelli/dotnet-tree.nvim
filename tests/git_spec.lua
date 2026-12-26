@@ -161,6 +161,30 @@ describe("git status", function()
     assert.are.equal("??", items[2].extra.git_status, "only its own new file")
   end)
 
+  it("tells a file's status from that of the files nested under it, and folders of both", function()
+    local dir = repository()
+    vim.fn.writefile({}, dir .. "/New.cs")
+    fetch(dir)
+    local function tree(name, kind)
+      local child = { type = "file", path = dir .. "/New.cs", extra = { kind = kind } }
+      local parent = { type = "file", path = dir .. "/" .. name, extra = { kind = kind }, children = { child } }
+      local folder = { type = "directory", extra = { kind = "folder" }, children = { parent } }
+      git.apply_to_tree({ folder }, dir)
+      return folder.extra, parent.extra
+    end
+    local folder, parent = tree("Kept.cs", "file")
+    assert.are.same({ kind = "file", git_below = "??" }, parent)
+    assert.are.same({ kind = "folder", git_status = "??", git_rolled_up = true }, folder)
+    folder, parent = tree("Kept.cs", "linked_file")
+    assert.are.equal("??", parent.git_below)
+    assert.are.same({ kind = "folder" }, folder)
+    vim.fn.writefile({ "two" }, dir .. "/Kept.cs")
+    fetch(dir)
+    folder, parent = tree("Kept.cs", "file")
+    assert.are.same({ kind = "file", git_status = " M", git_below = "??" }, parent)
+    assert.are.equal(" M", folder.git_status)
+  end)
+
   it("asks for a rebuild only when the status changed", function()
     local dir = repository()
     assert.is_false(fetch(dir), "a clean repository changes nothing on screen")

@@ -57,4 +57,48 @@ describe("components", function()
     assert.are.equal("DiagnosticError", components.diagnostics({}, node("linked_file"), {})[1].highlight)
     vim.api.nvim_buf_delete(buf, { force = true })
   end)
+
+  describe("on a file with others nested under it", function()
+    local parent, expanded
+
+    before_each(function()
+      expanded = false
+      parent = node("file", { nested = { "/repo/V.g.cs" }, git_below = "??" })
+      parent.is_expanded = function()
+        return expanded
+      end
+    end)
+
+    it("shows their git status while they are hidden, unless it has its own", function()
+      local config = { symbols = { untracked = "?", modified = "m", staged = "s" } }
+      assert.are.same({ text = " ?", highlight = "NeoTreeGitUntracked" }, components.git_status(config, parent, {}))
+      assert.are.same({ text = "V.cs", highlight = "NeoTreeFileName" }, components.name({}, parent, {}))
+      expanded = true
+      assert.are.same({ text = "" }, components.git_status(config, parent, {}))
+      expanded, parent.extra.git_status = false, "M "
+      assert.are.equal("NeoTreeGitModified", components.git_status(config, parent, {})[1].highlight)
+    end)
+
+    it("shows their diagnostics with its own while they are hidden", function()
+      local ns, bufs = vim.api.nvim_create_namespace("components_spec"), {}
+      for path, severity in pairs({ ["/repo/V.cs"] = "WARN", ["/repo/V.g.cs"] = "ERROR" }) do
+        local buf = vim.api.nvim_create_buf(false, true)
+        table.insert(bufs, buf)
+        vim.api.nvim_buf_set_name(buf, path)
+        local item = { lnum = 0, col = 0, message = "x", severity = vim.diagnostic.severity[severity] }
+        vim.diagnostic.set(ns, buf, { item })
+      end
+      local function shown()
+        return vim.tbl_map(function(part)
+          return part.highlight
+        end, components.diagnostics({}, parent, {}))
+      end
+      assert.are.same({ "DiagnosticError", "DiagnosticWarn" }, shown())
+      expanded = true
+      assert.are.same({ "DiagnosticWarn" }, shown())
+      for _, buf in ipairs(bufs) do
+        vim.api.nvim_buf_delete(buf, { force = true })
+      end
+    end)
+  end)
 end)

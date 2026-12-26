@@ -245,6 +245,56 @@ A change to one of those files updates the tree.
 `n` creates a module, a class or an interface in F#. The project file is not
 changed: a message says to list the new file there, which `,e` opens.
 
+                                                         *dotnet-tree-nesting*
+NESTED FILES
+
+Related files show under one of them:
+
+  appsettings.json   appsettings.*.json
+  X.razor            X.razor.cs, X.razor.css, X.razor.js
+  X.cshtml           X.cshtml.cs, X.cshtml.css
+  X.resx             X.Designer.cs
+
+The parent is still a file: `<cr>` opens it, and `<space>` shows and hides what
+is under it. While hidden, the diagnostics of those files show on the parent
+next to its own, and so does their git status when it has none. `reveal` and
+`follow_current_file` expand the parent as they do a folder.
+
+A file operation acts on the file under the cursor, or on those selected,
+never on the files nested under it: deleting, renaming or moving a parent says
+which ones stay. Adding or pasting on a nested file uses the folder it is in.
+
+Only files of one folder nest, and one whose parent is not there stays where it
+is. A linked file nests only under another linked one. A file an F# project
+compiles never nests, as its place says when it is compiled.
+
+The `nesting` option of the source turns this off or adds rules: >lua
+
+    ["dotnet-tree"] = {
+      nesting = {
+        enabled = true,
+        rules = {
+          ts = { "js", "js.map" },
+          ["*.cs"] = { pattern = "^(.+)%.cs$", files = { "%1.*.cs" } },
+          ["*.resx"] = false,
+        },
+      },
+    }
+<
+Rules have the shape of neo-tree's `nesting_rules` (|neo-tree-file-nesting|):
+either the parent's extension and those that go under it, or a Lua `pattern`
+for the parent's name and the `files`, names or globs, with `ignore_case` and
+`priority`. The files' names replace the first match of the pattern, where
+neo-tree replaces every one. Your rules are added to the built-in ones, whose
+keys are `appsettings.json`, `*.razor`, `*.cshtml` and `*.resx`: a rule with
+the same key replaces one, and `false` removes it. When two rules want a file,
+the higher priority wins (100 when not given), then the key that sorts first.
+The `nesting_rules` you gave neo-tree are for its filesystem source and are not
+used here.
+
+A parent has an expander, unless `with_expanders = false` is set for neo-tree's
+`indent` component.
+
                                                         *dotnet-tree-quickfix*
 BUILD OUTPUT
 
@@ -549,7 +599,8 @@ defaults (s, S and t to open in a split or a tab, P preview, q close...) work
 as in its other sources.
 
   <cr>, o, 2-LeftMouse   open node
-  <space>                toggle node
+  <space>                toggle node, also a file with others nested
+                         under it (|dotnet-tree-nesting|)
   R                      refresh tree
   z                      close all nodes
   Z                      expand all nodes
@@ -621,6 +672,10 @@ Configure it as a neo-tree source. The table is merged over
         follow_current_file = {  -- |dotnet-tree-follow-current-file|
           enabled = false,
           leave_dirs_open = false,
+        },
+        nesting = {              -- |dotnet-tree-nesting|
+          enabled = true,
+          rules = {},
         },
         window = {
           position = "left",

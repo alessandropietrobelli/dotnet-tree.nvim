@@ -1175,7 +1175,7 @@ end
 --- The file or folder on disk an operation on `node` acts on, or why there is
 --- none. `op` only words the refusal.
 ---@param op string
----@return table|nil { node, path, is_dir, sln_folder = guid of the folder listing it }
+---@return table|nil { node, path, is_dir, sln_folder = guid of the folder listing it, nested = paths under a file }
 ---@return string|nil reason
 local function node_target(state, node, op)
   local extra = node.extra or {}
@@ -1196,9 +1196,32 @@ local function node_target(state, node, op)
       return nil,
         ("cannot %s %s: the project file goes with its project, in the solution too"):format(op, node.name or "it")
     end
-    return { node = node, path = node.path }
+    return { node = node, path = node.path, nested = extra.nested }
   end
   return nil, refusal(op, node)
+end
+
+-- An operation on a file leaves alone those nested under it: which ones, to
+-- say so, or nil when there are none. `together` are the targets the same
+-- operation acts on, which it does not leave alone. One that went since the
+-- target was cut does not stay either.
+local function left_alone(targets, together)
+  local names, taken = {}, {}
+  for _, target in ipairs(together or targets) do
+    taken[target.path] = true
+  end
+  for _, target in ipairs(targets) do
+    for _, path in ipairs(target.nested or {}) do
+      if not taken[path] and vim.uv.fs_lstat(path) then
+        taken[path] = true
+        table.insert(names, vim.fn.fnamemodify(path, ":t"))
+      end
+    end
+  end
+  if #names > 3 then
+    names = { names[1], names[2], ("%d more"):format(#names - 2) }
+  end
+  return #names > 0 and "nested files stay: " .. table.concat(names, ", ") or nil
 end
 
 local function disk_target(state, op)
@@ -1385,8 +1408,8 @@ local function cannot_move(target, dest)
 end
 
 -- Move or rename `target` to `dest`, telling the language servers; `on_done`
--- runs once it has moved
-local function relocate(state, target, dest, verb, on_done)
+-- runs once it has moved. `together` are the targets of the same paste.
+local function relocate(state, target, dest, verb, on_done, together)
   dest = vim.fs.normalize(dest)
   local problem = cannot_move(target, dest)
   if problem then
@@ -1419,7 +1442,8 @@ local function relocate(state, target, dest, verb, on_done)
     local same_dir = vim.fn.fnamemodify(target.path, ":h") == vim.fn.fnamemodify(final, ":h")
     local from = same_dir and vim.fn.fnamemodify(target.path, ":t") or display(target.path)
     local to = same_dir and vim.fn.fnamemodify(final, ":t") or display(final)
-    info(("%s %s to %s%s"):format(verb, from, to, by))
+    local stay = left_alone({ target }, together)
+    info(("%s %s to %s%s%s"):format(verb, from, to, by, stay and "; " .. stay or ""))
     reveal_after(state, final)
     if on_done then
       on_done()
@@ -1633,7 +1657,8 @@ function M.paste_from_clipboard(state)
   -- name is not at `dest` yet when the second is checked, which would replace it.
   -- Case is ignored, as many file systems do.
   local taken = {}
-  for _, target in ipairs(vim.list_slice(clip.targets)) do
+  local together = vim.list_slice(clip.targets)
+  for _, target in ipairs(together) do
     local dest = dir .. "/" .. tail(target)
     local name = tail(target):lower()
     if taken[name] then
@@ -1652,7 +1677,7 @@ function M.paste_from_clipboard(state)
         if #clip.targets == 0 and state.dotnet_clipboard == clip then
           state.dotnet_clipboard = nil
         end
-      end)
+      end, together)
     else
       taken[name] = vim.uv.fs_stat(target.path) and target.path
       duplicate(state, target, dest)
@@ -1796,14 +1821,22 @@ function M.delete(state)
     return
   end
   local files = files_of(target)
-  -- neo-tree asks first and says what it deleted
-  fs_actions().delete_node(target.path, function()
+  local function deleted()
     if not target.is_dir then
       warn_if_named(target.path)
     end
     warn_if_linked(state, target.path, nil, files)
     reveal_after(state, vim.fn.fnamemodify(target.path, ":h"))
-  end)
+  end
+  local stay = left_alone({ target })
+  if stay then
+    confirm(("Delete %s? The %s."):format(tail(target), stay), function()
+      fs_actions().delete_node(target.path, deleted, true)
+    end)
+    return
+  end
+  -- neo-tree asks first and says what it deleted
+  fs_actions().delete_node(target.path, deleted)
 end
 
 --- `d` on a selection: files and folders of projects only, after one question.
@@ -1812,7 +1845,8 @@ function M.delete_visual(state, nodes)
   if not targets or #targets == 0 then
     return
   end
-  confirm(("Delete %s?"):format(names_of(targets)), function()
+  local stay = left_alone(targets)
+  confirm(("Delete %s?%s"):format(names_of(targets), stay and " The " .. stay .. "." or ""), function()
     local left = #targets
     for _, target in ipairs(targets) do
       local files = files_of(target)

@@ -68,6 +68,7 @@ jobs:
                   'dotnet-tree.project_files',
                   'dotnet-tree.snapshot',
                   'dotnet-tree.refresh',
+                  'dotnet-tree.nesting',
                   'dotnet-tree.build',
                   'dotnet-tree.debug',
                   'dotnet-tree.reveal',
@@ -100,7 +101,8 @@ jobs:
           neovim: true
           version: ${{ matrix.neovim }}
       # Most specs only need plenary, for its busted harness.
-      # outside_changes_spec.lua drives a real neo-tree, and is skipped without.
+      # outside_changes_spec.lua and nesting_spec.lua drive a real neo-tree,
+      # and are skipped, the second in part, without.
       - name: Fetch dependencies
         run: |
           mkdir -p deps

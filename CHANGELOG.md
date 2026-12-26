@@ -49,6 +49,12 @@ mappings may land in a minor release; they will always be listed here.
   compiled file is, and files that are not compiled follow. `.fs` and `.fsi`
   files on disk that the project does not list are dimmed
   ([#58](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/58))
+- Related files are nested under the one they belong to: `appsettings.*.json`
+  under `appsettings.json`, `.razor.cs`, `.razor.css` and `.razor.js` under the
+  `.razor`, `.cshtml.cs` and `.cshtml.css` under the `.cshtml`, `.Designer.cs`
+  under the `.resx`. `<space>` expands the parent. The new `nesting` option
+  turns it off, or adds rules in the shape of neo-tree's `nesting_rules`
+  ([#55](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/55))
 
 ### Fixed
 

@@ -11,6 +11,13 @@ M.default_config = {
     enabled = false,
     leave_dirs_open = false,
   },
+  -- Related files under one of them: appsettings.*.json, Index.razor.cs...
+  -- `rules` has the shape of neo-tree's nesting_rules, and adds to the built-in
+  -- ones (nesting.lua) or, with the same key, replaces one; `false` removes it.
+  nesting = {
+    enabled = true,
+    rules = {},
+  },
   window = {
     position = "left",
     width = 40,
@@ -233,7 +240,7 @@ function M.navigate(state, path, path_to_reveal, callback, async)
     if state.dotnet_lost then
       snapshot.stamp(state.dotnet_lost.sln)
     end
-    items, err, dirs = require("dotnet-tree.tree").build(state.dotnet_sln)
+    items, err, dirs = require("dotnet-tree.tree").build(state.dotnet_sln, { nesting = state.nesting })
     return dirs
   end)
   -- neo-tree does not render in a tab that is not current. Its own

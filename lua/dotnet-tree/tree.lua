@@ -6,8 +6,9 @@ local project_files = require("dotnet-tree.project_files")
 local M = {}
 
 -- `dirs` collects, as a set, the directories read to build the nodes; `walk` is
--- what the projects share, see project_files.new_walk.
-local function build_project_node(proj, dirs, walk)
+-- what the projects share, see project_files.new_walk, and `nesting` what
+-- nesting.rules gives.
+local function build_project_node(proj, dirs, walk, nesting)
   local children = {}
   local csproj = proj.path and csproj_parser.parse(proj.path) or nil
 
@@ -103,7 +104,7 @@ local function build_project_node(proj, dirs, walk)
       })
     end
 
-    local file_nodes, read = project_files.build(proj, csproj, walk)
+    local file_nodes, read = project_files.build(proj, csproj, walk, nesting)
     vim.list_extend(children, file_nodes)
     for _, dir in ipairs(read) do
       dirs[dir] = true
@@ -131,7 +132,7 @@ local function make_solution_item_node(item, owner_guid)
   }
 end
 
-local function build_folder_node(folder, sln, dirs, walk)
+local function build_folder_node(folder, sln, dirs, walk, nesting)
   local children = {}
   if folder.solution_items then
     for _, item in ipairs(folder.solution_items) do
@@ -143,9 +144,9 @@ local function build_folder_node(folder, sln, dirs, walk)
     if child then
       local node
       if child.kind == "folder" then
-        node = build_folder_node(child, sln, dirs, walk)
+        node = build_folder_node(child, sln, dirs, walk, nesting)
       else
-        node = build_project_node(child, dirs, walk)
+        node = build_project_node(child, dirs, walk, nesting)
       end
       if node then
         table.insert(children, node)
@@ -171,24 +172,26 @@ end
 
 --- The tree of the solution at `sln_path`, or nil and why it could not be read.
 ---@param sln_path string
+---@param opts? { nesting?: table|boolean } the source's `nesting` option
 ---@return table[]|nil items
 ---@return string|nil err
 ---@return table<string, boolean>|nil dirs the directories read, all levels, as a set: those of the
 ---   projects, and those outside them that a linked pattern covers
-function M.build(sln_path)
+function M.build(sln_path, opts)
   local sln, err = sln_parser.parse(sln_path)
   if not sln then
     return nil, err
   end
 
   local roots, dirs, walk = {}, {}, project_files.new_walk()
+  local nesting = require("dotnet-tree.nesting").rules(opts and opts.nesting)
   for _, proj in ipairs(sln.projects) do
     if not proj.parent_guid then
       local node
       if proj.kind == "folder" then
-        node = build_folder_node(proj, sln, dirs, walk)
+        node = build_folder_node(proj, sln, dirs, walk, nesting)
       else
-        node = build_project_node(proj, dirs, walk)
+        node = build_project_node(proj, dirs, walk, nesting)
       end
       if node then
         table.insert(roots, node)
