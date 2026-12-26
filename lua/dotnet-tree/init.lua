@@ -179,28 +179,27 @@ function M.navigate(state, path, path_to_reveal, callback, async)
   local renderer = require("neo-tree.ui.renderer")
   state.path = state.path or vim.fn.getcwd()
 
-  if not state.dotnet_sln then
+  -- With no solution file the directory itself is opened, for the projects
+  -- below it. That is never remembered: a solution is looked for every time.
+  if not state.dotnet_sln or require("dotnet-tree.parser.solution").is_virtual(state.dotnet_sln) then
     local persisted = require("dotnet-tree.store").get(state.path)
     if persisted and vim.fn.filereadable(persisted) == 1 then
       state.dotnet_sln = persisted
     else
-      state.dotnet_sln = find_default_sln(state.path)
+      state.dotnet_sln = find_default_sln(state.path) or vim.fs.normalize(state.path)
     end
-  end
-
-  if not state.dotnet_sln then
-    vim.notify("[dotnet-tree] no .sln/.slnx found under " .. state.path, vim.log.levels.WARN)
-    renderer.show_nodes({}, state)
-    if callback then
-      callback()
-    end
-    return
   end
 
   local tree = require("dotnet-tree.tree")
   local items, err = tree.build(state.dotnet_sln)
   if not items then
-    vim.notify("[dotnet-tree] " .. tostring(err), vim.log.levels.ERROR)
+    local level = vim.log.levels.ERROR
+    if require("dotnet-tree.parser.solution").is_virtual(state.dotnet_sln) then
+      -- Nothing to open here: not an error, and nothing for the commands to act on
+      level = vim.log.levels.WARN
+      state.dotnet_sln, state.dotnet_index = nil, nil
+    end
+    vim.notify("[dotnet-tree] " .. tostring(err), level)
     renderer.show_nodes({}, state)
     if callback then
       callback()

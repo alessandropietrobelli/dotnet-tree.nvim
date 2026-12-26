@@ -79,11 +79,30 @@ against.
 Open the tree: >
     :Neotree dotnet-tree reveal
 <
-The source looks for a solution under the current working directory. When a
-repository contains more than one, press `,s` to choose; the choice is
-persisted per working directory in: >
+The source looks for a solution in the current working directory. When it
+contains more than one, press `,s` to choose; the choice is persisted per
+working directory in: >
     stdpath("state")/dotnet-tree/solutions.json
 <
+                                                *dotnet-tree-no-solution*
+With no `.sln` or `.slnx` in the directory, the tree lists the `*.csproj`,
+`*.fsproj` and `*.vbproj` files below it, flat, under a node named after the
+directory. Projects with the same name show their directory too. Everything on
+a project works as in a solution. Refused, with the reason: `n` and `a` on the
+top node (solution folders and items), `d` on a project, and `,B` / `,C` over
+several projects; with one project they build and clean it.
+
+The search skips `bin`, `obj`, `node_modules`, `.vs`, `.git` and the other dot
+directories, and follows no symlink. It stops 8 directories deep or after
+5,000 directories, and says so. It does not run in the home directory or at
+the root of the disk.
+
+Nothing about this is remembered: a solution file created in the directory is
+used from the next refresh (`R`). Solutions in subdirectories are offered by
+`,s`, and the one picked there is remembered for the working directory. The
+same list has "Projects under <dir>/ (no solution)", which goes back to the
+projects and forgets it.
+
 The tree is rebuilt after writing `*.csproj`, `*.fsproj`, `*.vbproj`,
 `*.sln`, `*.slnx` or `Directory.Packages.props`, and after writing a new
 file inside a project. |DiagnosticChanged| only redraws it: the counts are
@@ -340,7 +359,8 @@ packages over to it instead of asking for a package name
   - on a package node, it opens nuget.nvim on that package: its versions per
     project, a newer one, advisories, deprecation.
 
-Both use the solution selected in the tree. After nuget.nvim changes packages
+Both use the solution selected in the tree, or without a solution file the
+project under the cursor. After nuget.nvim changes packages
 the tree reads the projects again and reloads. Without nuget.nvim, it asks for
 a package name.
 
@@ -527,7 +547,9 @@ Configure it as a neo-tree source. The table is merged over
 <
 Verifies the Neovim version, that neo-tree is installed, that "dotnet-tree" is
 registered in neo-tree's sources, that `dotnet` is executable, and which
-solutions are discoverable from the current working directory.
+solutions are discoverable from the current working directory. With none, it
+says what the tree shows instead: the projects below the directory, the
+solutions further down, or why nothing is searched.
 
 It also reports whether debugging is available — nvim-dap installed and
 netcoredbg found — as a warning rather than an error: only `,d` needs them.
@@ -553,9 +575,10 @@ dotnet-tree", or ":Neotree" is not an editor command
     yet. Set `lazy = false` on the neo-tree spec, as shown in
     |dotnet-tree-installation|.
 
-"[dotnet-tree] no .sln/.slnx found under <path>"
-    No solution below the current working directory. Start Neovim at the
-    repository root, or press `,s` to select one explicitly.
+"[dotnet-tree] no .sln/.slnx or project file found under <path>"
+    Nothing to show below the current working directory. Start Neovim at the
+    repository root. "... and projects are not searched for" means Neovim is
+    in the home directory or at the root of the disk.
 
 ==============================================================================
 9. SEE ALSO                                         *dotnet-tree-see-also*

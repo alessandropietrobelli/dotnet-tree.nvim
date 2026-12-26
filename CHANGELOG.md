@@ -9,6 +9,18 @@ mappings may land in a minor release; they will always be listed here.
 
 ## [Unreleased]
 
+### Added
+
+- **A directory without a solution shows its projects.** When the working directory has no
+  `.sln` or `.slnx`, the `.csproj`, `.fsproj` and `.vbproj` files below it are listed, flat,
+  under a solution named after the directory, and everything on a project works as usual. `,B`
+  and `,C` work when there is one project; removing a project, solution folders and solution
+  items need a solution file. `,s` offers the solutions found further down, and the way back to
+  the projects, and a solution created in the directory takes over on the next refresh. The
+  search skips `bin`, `obj`, `node_modules` and dot directories, follows no symlink, stops at 8
+  levels or 5,000 directories, and does not run in the home directory or at the root of the disk
+  ([#53](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/53))
+
 ### Fixed
 
 - **Neovim 0.10 is the oldest version supported**, and the README, the help and

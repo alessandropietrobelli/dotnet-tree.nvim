@@ -141,16 +141,52 @@ function M.open(state)
   end
 end
 
+-- `,s` in a directory with no solution file of its own: the projects below it,
+-- as long as there are any, and the solutions further down. Even a single one
+-- is asked about: the choice is remembered, and takes the place of the
+-- projects shown. Choosing the projects forgets it.
+local function select_below(state, cwd)
+  local found = require("dotnet-tree.parser.virtual").search(cwd) or { projects = {}, solutions = {} }
+  local showing_one = state.dotnet_sln and not require("dotnet-tree.parser.solution").is_virtual(state.dotnet_sln)
+  if #found.solutions == 0 and not showing_one then
+    vim.notify("[dotnet-tree] no .sln/.slnx found", vim.log.levels.WARN)
+    return
+  end
+  local options = vim.list_extend({}, found.solutions)
+  local projects = ("Projects under %s/ (no solution)"):format(vim.fs.basename(vim.fs.normalize(cwd)))
+  if #found.projects > 0 then
+    table.insert(options, 1, projects)
+  end
+  if #options == 0 then
+    vim.notify("[dotnet-tree] no .sln/.slnx or project file found", vim.log.levels.WARN)
+    return
+  end
+  vim.ui.select(options, { prompt = "Select solution:" }, function(choice)
+    if not choice then
+      return
+    end
+    local store = require("dotnet-tree.store")
+    if choice == projects then
+      store.forget(cwd)
+      state.dotnet_sln = nil
+    else
+      store.set(cwd, choice)
+      state.dotnet_sln = choice
+    end
+    require("dotnet-tree").navigate(state)
+  end)
+end
+
 function M.select_solution(state)
   local cwd = state.path or vim.fn.getcwd()
   local slns = require("dotnet-tree.parser.solution").find(cwd)
   if #slns == 0 then
-    vim.notify("[dotnet-tree] no .sln/.slnx found", vim.log.levels.WARN)
+    select_below(state, cwd)
     return
   end
   if #slns == 1 then
     state.dotnet_sln = slns[1]
-    require("dotnet-tree.store").set(state.path or vim.fn.getcwd(), slns[1])
+    require("dotnet-tree.store").set(cwd, slns[1])
     require("dotnet-tree").navigate(state)
     return
   end
@@ -159,7 +195,7 @@ function M.select_solution(state)
       return
     end
     state.dotnet_sln = choice
-    require("dotnet-tree.store").set(state.path or vim.fn.getcwd(), choice)
+    require("dotnet-tree.store").set(cwd, choice)
     require("dotnet-tree").navigate(state)
   end)
 end
@@ -237,7 +273,8 @@ local function add_reference(state, csproj_path)
     end
   end
   if #options == 0 then
-    vim.notify("[dotnet-tree] no other projects in solution", vim.log.levels.WARN)
+    local where = sln.virtual and ("under " .. sln.dir) or "in solution"
+    vim.notify("[dotnet-tree] no other projects " .. where, vim.log.levels.WARN)
     return
   end
   vim.ui.select(options, {
@@ -331,6 +368,10 @@ end
 local function folder_id(sln_path, id)
   local is_slnx = sln_path:lower():match("%.slnx$") ~= nil
   return "dotnet:slnfolder:" .. (is_slnx and ("slnxfolder:" .. id) or id)
+end
+
+local function is_virtual(state)
+  return require("dotnet-tree.parser.solution").is_virtual(state.dotnet_sln)
 end
 
 local function new_solution_folder(state, sln, parent)
@@ -467,6 +508,10 @@ end
 
 --- `n` on the solution or a solution folder.
 local function solution_new(state, target)
+  if is_virtual(state) then
+    warn("there is no solution file to put a solution folder in")
+    return
+  end
   local sln, folder = load_solution(state, target.guid)
   if not sln then
     return
@@ -522,7 +567,8 @@ function M.add_package_or_reference(state)
   local function packages(on_kind)
     local handled = require("dotnet-tree.nuget").open(on_kind, {
       project = csproj_path,
-      solution = state.dotnet_sln,
+      -- nuget.nvim takes a solution or a project, not a directory
+      solution = is_virtual(state) and csproj_path or state.dotnet_sln,
       package = on_kind == "package" and node.extra.package and node.extra.package.name or nil,
     })
     if not handled then
@@ -716,12 +762,32 @@ function M.run_project(state)
   end)
 end
 
-function M.build_solution(state)
+-- `,B` and `,C`: the solution, or without a solution file the only project.
+-- Several have nothing to build them at once.
+local function run_solution(state, action, key)
   if not state.dotnet_sln then
-    vim.notify("[dotnet-tree] no solution loaded", vim.log.levels.WARN)
+    warn("no solution loaded")
     return
   end
-  run_build("build", state.dotnet_sln)
+  local target = state.dotnet_sln
+  if is_virtual(state) then
+    local sln, err = require("dotnet-tree.parser.solution").parse(target)
+    if not sln then
+      warn(err)
+      return
+    end
+    if #sln.projects > 1 then
+      local message = "cannot %s %d projects at once without a solution file: press `%s` on one of them"
+      warn(message:format(action, #sln.projects, key))
+      return
+    end
+    target = sln.projects[1].path
+  end
+  run_build(action, target)
+end
+
+function M.build_solution(state)
+  run_solution(state, "build", ",b")
 end
 
 function M.clean(state)
@@ -734,11 +800,7 @@ function M.clean(state)
 end
 
 function M.clean_solution(state)
-  if not state.dotnet_sln then
-    vim.notify("[dotnet-tree] no solution loaded", vim.log.levels.WARN)
-    return
-  end
-  run_build("clean", state.dotnet_sln)
+  run_solution(state, "clean", ",c")
 end
 
 function M.test(state)
@@ -1020,7 +1082,9 @@ local function refusal(op, node)
   local kind = node.extra and node.extra.kind
   local done = DONE[op] or op
   local why = NOT_A_FILE[kind]
-  if kind == "solution" then
+  if kind == "solution" and node.extra.sln and node.extra.sln.virtual then
+    why = ("there is no solution file, and the directory is not %s from the tree"):format(done)
+  elseif kind == "solution" then
     why = ("the solution file is not %s from the tree"):format(done)
   elseif kind == "sln_folder" then
     why = ("a solution folder only exists in the solution file, and is not %s from the tree yet"):format(done)
@@ -1489,6 +1553,9 @@ function M.add(state)
   if target and target.guid then
     solution_add(state, target)
     return
+  elseif target and is_virtual(state) then
+    warn("there is no solution file to add items to")
+    return
   elseif target then
     warn("nothing to add to the solution itself: `n` creates a solution folder")
     return
@@ -1545,6 +1612,10 @@ local function delete_from_project(state, node)
   elseif kind == "project" then
     if not state.dotnet_sln then
       warn("no solution loaded")
+      return true
+    end
+    if is_virtual(state) then
+      warn(("cannot remove %s: there is no solution file to remove it from"):format(node.name))
       return true
     end
     confirm(("Remove %s from the solution? Its files stay on disk."):format(node.name), function()

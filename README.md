@@ -28,6 +28,7 @@ This source renders that graph.
 ## Features
 
 - **Both solution formats** — legacy `.sln` and the newer XML `.slnx`
+- **No solution needed** — see [Without a solution file](#without-a-solution-file)
 - **Solution folders** rendered as real nodes, nested as declared — and edited from the tree:
   `n` on the solution creates one, `n` on a solution folder creates a file in its directory on
   disk and lists it there, or a subfolder, and `a` adds a file that already exists; on a file a
@@ -169,6 +170,24 @@ directory contains a solution, and a winbar lets you flip back to files:
 }
 ```
 
+## Without a solution file
+
+When the working directory has no `.sln` or `.slnx`, the tree lists the `.csproj`, `.fsproj` and
+`.vbproj` files below it, flat, under a node named after the directory. Projects with the same
+name show their directory too. Everything on a project works as in a solution. What needs a
+solution file is refused with the reason: solution folders and items (`n` and `a` on the top
+node), removing a project (`d`), and `,B` / `,C` over several projects (with one project they
+build and clean it).
+
+The search skips `bin`, `obj`, `node_modules`, `.vs`, `.git` and the other dot directories, and
+follows no symlink. It stops 8 directories deep or after 5,000 directories, and says so. It does
+not run in the home directory or at the root of the disk.
+
+Nothing about this is remembered: a solution file created in the directory is used from the next
+refresh (`R`). Solutions in subdirectories are offered by `,s`, and the one picked there is
+remembered for the working directory like any other; the same list has `Projects under <dir>/
+(no solution)`, which goes back to the projects and forgets it.
+
 ## Mappings
 
 Defaults inside the `dotnet-tree` window. `?` shows this list in Neovim. Files and folders use
@@ -195,7 +214,7 @@ work as everywhere else.
 | `y` / `x` / `p` | copy / cut / paste |
 | **.NET** | |
 | `,` | list the .NET actions and wait for the key of one |
-| `,s` | select solution (when the repo has more than one) |
+| `,s` | select solution (when the repo has more than one, or only further down) |
 | `,e` | edit the project's `.csproj` |
 | `,a` | add a package or a project reference — with [nuget.nvim](https://github.com/alessandropietrobelli/nuget.nvim) installed, packages open its window |
 | `,b` / `,B` | build project / build solution — to the quickfix list |
@@ -313,8 +332,10 @@ missing from `opts.sources`. See the callout in [Installation](#installation).
 an editor command** — neo-tree is being lazy-loaded, so neither plugin is on the `runtimepath`
 yet. Set `lazy = false` on the neo-tree spec as shown in [Installation](#installation).
 
-**`no .sln/.slnx found under <path>`** — the source looks for a solution under the current working
-directory. Open Neovim at the repository root, or press `,s` to pick one explicitly.
+**`no .sln/.slnx or project file found under <path>`** — there is nothing to show below the current
+working directory. Open Neovim at the repository root. A message starting `no .sln/.slnx found
+under <path>, and projects are not searched for` means Neovim is in the home directory or at the
+root of the disk.
 
 **Only one file in the whole tree shows a diagnostic marker** — the solution has not been restored,
 so the language server cannot load the project graph and only reports on the file you have open.

@@ -58,6 +58,20 @@ function M.set(cwd, sln_path)
   end
 end
 
+--- Forget the solution chosen for `cwd`, for its projects without one.
+function M.forget(cwd)
+  local data = read(SOLUTIONS)
+  local key = vim.fs.normalize(cwd)
+  if data[key] == nil then
+    return
+  end
+  data[key] = nil
+  local ok, err = write(SOLUTIONS, data)
+  if not ok then
+    notify("could not forget the solution chosen: " .. tostring(err))
+  end
+end
+
 --- The launch profile chosen for a project, if any.
 ---@param project_path string
 ---@return string|nil
