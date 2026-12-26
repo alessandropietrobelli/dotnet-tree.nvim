@@ -135,6 +135,32 @@ describe("git status", function()
     assert.are.same({ " M", "??" }, painted(dir, dir .. "/Kept.cs", dir .. "/Added.cs"))
   end)
 
+  it("paints a linked file's own status, and nothing on the project it is linked into", function()
+    local jobs, answer = fake_jobs()
+    git.fetch("/repo")
+    answer(1, 0, { "/repo" })
+    answer(2, 0, { " M Shared/V.cs", "?? App/New.cs" })
+    assert.are.equal(2, #jobs)
+    local function linked()
+      return { id = "l", path = "/repo/Shared/V.cs", extra = { kind = "linked_file" } }
+    end
+    local folder = { id = "f", extra = { kind = "link_folder" }, children = { linked() } }
+    local items = {
+      { id = "a", path = "/repo/A/A.csproj", extra = { kind = "project" }, children = { linked(), folder } },
+      {
+        id = "b",
+        path = "/repo/App/App.csproj",
+        extra = { kind = "project" },
+        children = { linked(), file_item("/repo/App/New.cs") },
+      },
+    }
+    git.apply_to_tree(items, "/repo")
+    assert.are.equal(" M", items[1].children[1].extra.git_status)
+    assert.is_nil(folder.extra.git_status)
+    assert.is_nil(items[1].extra.git_status)
+    assert.are.equal("??", items[2].extra.git_status, "only its own new file")
+  end)
+
   it("asks for a rebuild only when the status changed", function()
     local dir = repository()
     assert.is_false(fetch(dir), "a clean repository changes nothing on screen")

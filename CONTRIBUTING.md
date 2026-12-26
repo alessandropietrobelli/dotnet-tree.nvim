@@ -89,7 +89,7 @@ in the diff. Close the issue in the last line, as `Closes #41`.
 |---|---|
 | `lua/dotnet-tree/init.lua` | the neo-tree source: `default_config`, `setup`, `navigate` |
 | `lua/dotnet-tree/tree.lua` | builds the node list from a parsed solution |
-| `lua/dotnet-tree/project_files.lua` | the files under a project node, in stages: scan the disk, order, make nodes |
+| `lua/dotnet-tree/project_files.lua` | the files under a project node, in stages: scan the disk, mark excluded files, add linked ones, order, make nodes |
 | `lua/dotnet-tree/snapshot.lua` | what a build read from disk, and whether it changed since; how to make another file or directory count is at its top |
 | `lua/dotnet-tree/refresh.lua` | what each event redoes: a redraw, a git fetch, a look at the disk, a rebuild |
 | `lua/dotnet-tree/commands.lua` | window mappings and dotnet CLI actions |
@@ -98,7 +98,7 @@ in the diff. Close the issue in the last line, as `Closes #41`.
 | `lua/dotnet-tree/components.lua` | renderer components |
 | `lua/dotnet-tree/git.lua` | git status per node |
 | `lua/dotnet-tree/store.lua` | remembers the selected solution per cwd |
-| `lua/dotnet-tree/parser/` | `sln`, `slnx`, `csproj`, `cpm`, `props` (the `Directory.Build.props` above a project), `launch_settings` (the launch profile `d` starts with), the shared `xml` reader, discovery, and `virtual` (the projects of a directory without a solution) |
+| `lua/dotnet-tree/parser/` | `sln`, `slnx`, `csproj`, `items` (the files a project includes, removes and links), `cpm`, `props` (the `Directory.Build.props` above a project), `launch_settings` (the launch profile `d` starts with), the shared `xml` reader, discovery, and `virtual` (the projects of a directory without a solution) |
 | `lua/dotnet-tree/health.lua` | `:checkhealth dotnet-tree` |
 
 Parsers are the place where most contributions will land — the `.sln` and

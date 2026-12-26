@@ -20,7 +20,19 @@ local NON_OPENABLE = {
   dependencies = true,
   sln_folder = true,
   solution = true,
+  link_folder = true,
 }
+
+-- A linked file the project names but that is not on disk: opening it would
+-- start a new file somewhere outside the project. Says so and returns true.
+local function is_missing_link(node)
+  if not (node.extra and node.extra.kind == "linked_file") or vim.uv.fs_stat(node.path) then
+    return false
+  end
+  local path = vim.fn.fnamemodify(node.path, ":~:.")
+  vim.notify(("[dotnet-tree] the project links %s, which is not there"):format(path), vim.log.levels.WARN)
+  return true
+end
 
 function M.show_help(state)
   local mappings = state.window and state.window.mappings or {}
@@ -136,7 +148,7 @@ function M.open(state)
     return
   end
 
-  if node.path then
+  if node.path and not is_missing_link(node) then
     cc.open(state)
   end
 end
@@ -608,8 +620,27 @@ local TEMPLATES = {
   enum = "namespace %s;\n\npublic enum %s\n{\n}\n",
 }
 
+-- Why nothing is created or pasted at a node that is in the project only
+-- through a link, or nil for any other node
+local function link_refusal(what, node)
+  local kind = node and node.extra and node.extra.kind
+  if kind == "linked_file" then
+    return ("%s in a folder of the project: %s is a link to a file outside it"):format(what, node.name)
+  elseif kind == "link_folder" then
+    return ("%s in a folder of the project: %s is not on disk, only in the link paths of the project file"):format(
+      what,
+      node.name
+    )
+  end
+end
+
 local function compute_target_dir(state, proj_node)
   local node = state.tree:get_node()
+  local refused = link_refusal("a new file goes", node)
+  if refused then
+    warn(refused)
+    return
+  end
   if node then
     local kind = node.extra and node.extra.kind
     if kind == "folder" and node.path then
@@ -1082,6 +1113,7 @@ local NOT_A_FILE = {
   dependencies = "this groups the dependencies, it is not a folder",
   frameworks = "this groups the target frameworks, it is not a folder",
   framework = "a target framework is not a file",
+  link_folder = "this folder is not on disk, only in the link paths of the project file",
 }
 
 -- What the verb reads like in a refusal, for the nodes the solution manages
@@ -1099,6 +1131,8 @@ local function refusal(op, node)
     why = ("a solution folder only exists in the solution file, and is not %s from the tree yet"):format(done)
   elseif kind == "project" then
     why = ("a project is %s in its file and in the solution, which is not done from the tree"):format(done)
+  elseif kind == "linked_file" then
+    why = ("it is a link to %s, which other projects may use too; do it where the file is"):format(display(node.path))
   end
   return ("cannot %s %s: %s"):format(op, node.name or "this", why or "it is not a file")
 end
@@ -1145,6 +1179,11 @@ end
 local function target_dir(state, what)
   local node = state.tree:get_node()
   local extra = node and node.extra or {}
+  local refused = link_refusal(what, node)
+  if refused then
+    warn(refused)
+    return
+  end
   if extra.kind == "folder" and node.path then
     return node.path
   elseif extra.kind == "file" and node.path and not extra.sln_folder then
@@ -1231,6 +1270,41 @@ local function warn_if_named(path, done)
   return done
 end
 
+-- The same for the other projects of the solution: `old`, moved to `new` or
+-- deleted, may be linked into some of them, which break without a word.
+-- `files` are those it held, when it is a folder
+local function warn_if_linked(state, old, new, files)
+  local sln = state.dotnet_sln and require("dotnet-tree.parser.solution").parse(state.dotnet_sln)
+  if not sln then
+    return
+  end
+  local own = project_file_of(old)
+  local projects = { named = {}, pattern = {} }
+  for _, project in ipairs(sln.projects) do
+    if project.kind ~= "folder" and project.path and project.path ~= own then
+      local csproj = require("dotnet-tree.parser.csproj").parse(project.path)
+      local how = csproj
+        and require("dotnet-tree.parser.items").broken_by_move(csproj.items, csproj.dir, old, new, files)
+      if how then
+        table.insert(projects[how], vim.fn.fnamemodify(project.path, ":t"))
+      end
+    end
+  end
+  local name = vim.fn.fnamemodify(old, ":t")
+  if #projects.named > 0 then
+    warn(("%s is linked in %s: update the old path there"):format(name, table.concat(projects.named, ", ")))
+  end
+  if #projects.pattern > 0 then
+    local message = "%s was linked in %s by a pattern, and is no longer part of it"
+    warn(message:format(name, table.concat(projects.pattern, ", ")))
+  end
+end
+
+-- The files of a folder about to move or go, for warn_if_linked; nil for a file
+local function files_of(target)
+  return target.is_dir and require("dotnet-tree.project_files").files_below(target.path) or nil
+end
+
 -- The nearest directory of `path` that exists
 local function existing_dir(path)
   local dir = vim.fn.fnamemodify(path, ":h")
@@ -1290,12 +1364,14 @@ local function relocate(state, target, dest, verb, on_done)
     warn(edits.err .. ("; %s was not %s"):format(display(target.path), verb))
     return
   end
+  local files = files_of(target)
   fs_actions().move_node(target.path, dest, function(_, final)
     lsp.did_rename(target.path, final)
     update_items(state, target.path, final, target.is_dir)
     if not target.is_dir then
       warn_if_named(target.path)
     end
+    warn_if_linked(state, target.path, final, files)
     local by = ""
     if edits.files > 0 then
       by = (" (%d %s edited by %s, not saved yet: :wa)"):format(
@@ -1684,11 +1760,13 @@ function M.delete(state)
     end)
     return
   end
+  local files = files_of(target)
   -- neo-tree asks first and says what it deleted
   fs_actions().delete_node(target.path, function()
     if not target.is_dir then
       warn_if_named(target.path)
     end
+    warn_if_linked(state, target.path, nil, files)
     reveal_after(state, vim.fn.fnamemodify(target.path, ":h"))
   end)
 end
@@ -1702,7 +1780,9 @@ function M.delete_visual(state, nodes)
   confirm(("Delete %s?"):format(names_of(targets)), function()
     local left = #targets
     for _, target in ipairs(targets) do
+      local files = files_of(target)
       fs_actions().delete_node(target.path, function()
+        warn_if_linked(state, target.path, nil, files)
         left = left - 1
         if left == 0 then
           reveal_after(state, vim.fn.fnamemodify(target.path, ":h"))
@@ -1729,6 +1809,8 @@ for name, fn in pairs(cc) do
       local kind = node and node.extra and node.extra.kind
       if node and (NON_OPENABLE[kind] or not node.path) then
         return M.open(state)
+      elseif node and is_missing_link(node) then
+        return
       end
       return fn(state, ...)
     end

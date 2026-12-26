@@ -15,7 +15,21 @@ local KIND_ICONS = {
   package = { "󰏗", "String" },
   project_reference = { "󰘐", "Function" },
   framework = { "", "Constant" },
+  linked_file = { "󰌷", "NeoTreeSymbolicLinkTarget" },
+  link_folder = { "󰌷", "NeoTreeDirectoryIcon" },
 }
+
+-- For a file on disk that the project leaves out, and a folder of only those
+local EXCLUDED_HL = "NeoTreeDimText"
+
+-- `icon` dimmed when the node is excluded; for a selected node neo-tree gives
+-- back a list, which keeps its colours
+local function dim_excluded(icon, node)
+  if node.extra and node.extra.excluded and icon.text then
+    icon.highlight = EXCLUDED_HL
+  end
+  return icon
+end
 
 function M.icon(config, node, state)
   local kind = node.extra and node.extra.kind
@@ -33,10 +47,10 @@ function M.icon(config, node, state)
     node.type = "directory"
     local res = common.icon(config, node, state)
     node.type = saved_type
-    return res
+    return dim_excluded(res, node)
   end
 
-  return common.icon(config, node, state)
+  return dim_excluded(common.icon(config, node, state), node)
 end
 
 local DEFAULT_SYMBOLS = {
@@ -273,7 +287,7 @@ function M.diagnostics(config, node, state)
     return parts
   end
 
-  if (kind == "file" or kind == nil) and node.path then
+  if (kind == "file" or kind == "linked_file" or kind == nil) and node.path then
     local present = severities_for_path(get_diag_index(), node.path)
     if not present or not next(present) then
       return { text = "" }
@@ -320,13 +334,21 @@ function M.name(config, node, state)
     hl = "String"
   elseif kind == "framework" then
     hl = "Constant"
-  elseif kind == "folder" then
+  elseif kind == "folder" or kind == "link_folder" then
     hl = "NeoTreeDirectoryName"
   end
 
   local git_hl = git_name_hl(node.extra and node.extra.git_status)
   if git_hl then
     hl = git_hl
+  end
+
+  -- The git marker still says an excluded file changed; its name says it is
+  -- not in the project
+  if node.extra and node.extra.excluded then
+    hl = EXCLUDED_HL
+  elseif node.extra and node.extra.missing then
+    return { text = node.name .. "  missing", highlight = "DiagnosticWarn" }
   end
 
   return { text = node.name, highlight = hl }

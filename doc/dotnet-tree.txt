@@ -137,11 +137,12 @@ between: `R` shows a change made while Neovim keeps the focus.
                                                      *dotnet-tree-reveal*
 `reveal` puts the cursor on the current file: the tree expands the solution,
 any solution folders, the project and the folders above the file. A `.csproj`
-lands on its project node. A file the tree does not show (outside every
-project directory and not a solution item, or under `bin` and `obj`) leaves
-the cursor where it is. A project nested inside another project's directory
-has its files listed under both; the cursor goes to the copy under the
-innermost project.
+lands on its project node, and a file some project links on the file itself
+when the tree shows it, else on the first link to it. A file the tree does not
+show (outside every project directory, not linked and not a solution item, or
+under `bin` and `obj`) leaves the cursor where it is. A project nested inside
+another project's directory has its files listed under both; the cursor goes
+to the copy under the innermost project.
 
                                          *dotnet-tree-follow-current-file*
 To do that on every buffer switch, without leaving the editor, enable
@@ -170,6 +171,54 @@ which always shows the solution; answer no.
 The tree finds the file by what it last rendered, so a file created since
 then is followed after the next refresh (`R`, or saving the file or a
 project file from Neovim).
+
+                                                   *dotnet-tree-linked-files*
+LINKED AND EXCLUDED FILES
+
+A project lists the files in its directory, and two kinds of item in the
+project file change that.
+
+Linked files come from outside the directory: >xml
+
+    <Compile Include="..\Shared\Version.cs" Link="Properties\Version.cs" />
+    <Content Include="..\Shared\**\*.json" LinkBase="Config" />
+<
+They show under the project with a link icon, at their `Link`, or where the
+.NET SDK puts them without one: `LinkBase`, then the folders `**` matched, then
+the name. A folder that exists only in link paths has the link icon too. A
+linked file can be opened, and shows its diagnostics and its git status, which
+does not count for the project. Nothing else is done to it from there, nor is
+anything created or pasted in a folder of link paths: the original may be
+shared with other projects, so it is renamed, moved or deleted where it is.
+One that is named in the project but is not on disk is marked `missing`, as
+the build can fail on it. An item with `Visible="false"` is not shown, as in Visual
+Studio.
+
+Excluded files are on disk but in no item: a `Remove`, the `Exclude` of an
+`Include`, or `<DefaultItemExcludes>` took them out. They are dimmed, and so is
+a folder that holds nothing else; every operation works on them as on any
+file. The items apply in the order they are written, so a `<None Remove>`
+followed by an `<EmbeddedResource Include>` of the same file excludes nothing,
+and neither does a `Remove` from an item the file was not in.
+
+The project file is read, MSBuild is not run, so some things are not known:
+
+  - An item with a `Condition`, a `$(Property)` or an `@(Item)`, or inside a
+    `<Target>` or a `<Choose>`, links and excludes nothing. When one could
+    include a file that something else removes, that file is not dimmed.
+  - Items in other files are not read: `Directory.Build.props`,
+    `Directory.Build.targets`, a shared project (`.projitems`), a package.
+  - `DefaultItemExcludes` counts only when set in the project file.
+  - A file that was never in an item is not dimmed. That is most of what an old
+    (non-SDK) project or an F# one does not list.
+  - Under an SDK the plugin does not know, and with .NET MAUI and WinUI, only
+    source files and `.resx` are dimmed, as other files may be in an item the
+    SDK adds.
+  - A pattern that starts outside the project skips `bin`, `obj`, `.git`,
+    `.vs` and `node_modules`, as the tree does everywhere, does not follow
+    links to directories, and stops, with a message, once such patterns have
+    read 1000 directories for the whole solution, those they start from aside.
+    A new file it matches appears on `R`.
 
                                                         *dotnet-tree-quickfix*
 BUILD OUTPUT
@@ -436,10 +485,12 @@ A file the solution lists keeps its place in the solution when it is renamed
 or moved, whether from its solution folder or from its project: the new path
 is written in the solution file. A file the project file names (a
 `<None Update>`, a `<Compile Remove>`, an embedded resource) is not rewritten
-there; a message says so. Renaming, moving or copying anything else is refused
+there; a message says so, and another names the other projects of the solution
+that link the file, or a file in the folder, and lose it. Renaming, moving or copying anything else is refused
 with the reason: the solution, a solution folder, a project (whose file the
 solution and other projects point to), a project's own file, the groups
-(Packages, Projects, Dependencies, Frameworks) and what has no file of its own.
+(Packages, Projects, Dependencies, Frameworks), a linked file
+(|dotnet-tree-linked-files|) and what has no file of its own.
 
 With a selection (|v| or neo-tree's own), `d`, `y` and `x` act on all of it
 when it holds only files and folders of projects: one question before a

@@ -1,3 +1,4 @@
+local items = require("dotnet-tree.parser.items")
 local props = require("dotnet-tree.parser.props")
 local snapshot = require("dotnet-tree.snapshot")
 local xml = require("dotnet-tree.parser.xml")
@@ -182,6 +183,9 @@ function M.parse(csproj_path)
   -- The SDK is what makes `output_type == nil` readable: nil means "the project
   -- did not say", and only the SDK says what that amounts to.
   result.sdk = read_sdk(root)
+
+  -- The files the project names, in document order: see parser/items.lua
+  result.items = items.read(root, csproj_path, result.sdk)
 
   -- A PackageReference declares its version either as a `Version` attribute or
   -- as a `<Version>` child element; MSBuild accepts both and repositories
