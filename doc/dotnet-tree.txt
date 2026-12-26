@@ -169,8 +169,8 @@ The question comes from neo-tree, and the answer does not move this tree,
 which always shows the solution; answer no.
 
 The tree finds the file by what it last rendered, so a file created since
-then is followed after the next refresh (`R`, or saving the file or a
-project file from Neovim).
+then is followed once the tree is rebuilt (|dotnet-tree-outside|, `R`, or
+saving the file or a project file from Neovim).
 
                                                    *dotnet-tree-linked-files*
 LINKED AND EXCLUDED FILES
@@ -210,7 +210,7 @@ The project file is read, MSBuild is not run, so some things are not known:
     `Directory.Build.targets`, a shared project (`.projitems`), a package.
   - `DefaultItemExcludes` counts only when set in the project file.
   - A file that was never in an item is not dimmed. That is most of what an old
-    (non-SDK) project or an F# one does not list.
+    (non-SDK) project does not list. F# sources are the exception, see below.
   - Under an SDK the plugin does not know, and with .NET MAUI and WinUI, only
     source files and `.resx` are dimmed, as other files may be in an item the
     SDK adds.
@@ -218,7 +218,32 @@ The project file is read, MSBuild is not run, so some things are not known:
     `.vs` and `node_modules`, as the tree does everywhere, does not follow
     links to directories, and stops, with a message, once such patterns have
     read 1000 directories for the whole solution, those they start from aside.
-    A new file it matches appears on `R`.
+
+                                                          *dotnet-tree-fsharp*
+F# PROJECTS
+
+The F# compiler reads files in the order the project lists them, and a file
+can only use what comes before it. Under a `.fsproj` the files are shown in that
+order, that of the `<Compile Include>` items, instead of by name. `CompileBefore`
+and `CompileAfter` items, and a `CompileOrder` on a `<Compile Include>`, count as
+they do for the compiler. A folder takes the place of its first compiled file.
+Files that are not compiled (scripts, content, folders of those) follow, folders
+first, then by name.
+
+A linked file has its place too, and an item with a `Condition` counts as if it
+applied. The order is approximate when the project compiles a folder's files in
+more than one run, with others in between: the folder shows once, at its first
+file. Items in other files, such as `Directory.Build.props`, are not read.
+
+The F# SDK compiles only what is listed, so a `.fs` or `.fsi` file on disk that
+no item names is dimmed as excluded. None is when that is not certain: the
+project turns on default items, uses an SDK the plugin does not know or is a
+non-SDK one, or a file it imports, `Directory.Build.props` and
+`Directory.Build.targets` included, may add sources or cannot be found out.
+A change to one of those files updates the tree.
+
+`n` creates a module, a class or an interface in F#. The project file is not
+changed: a message says to list the new file there, which `,e` opens.
 
                                                         *dotnet-tree-quickfix*
 BUILD OUTPUT
@@ -536,7 +561,7 @@ Files and folders (|dotnet-tree-file-operations|):
                          Projects, add one; on a solution folder, an
                          existing file (|dotnet-tree-solution-folders|)
   A                      add a folder
-  n                      new .cs file from a template, in the namespace of
+  n                      new .cs or .fs file from a template, in the namespace of
                          its folder (the project's RootNamespace, then one
                          part per folder); on the solution, a new solution
                          folder;

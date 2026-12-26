@@ -39,6 +39,29 @@ describe("project_files", function()
     )
   end)
 
+  it("sorts a symlink among the files by its name", function()
+    -- More than table.sort insertion-sorts, in an order that is not sorted yet
+    for i = 1, 20 do
+      local name = ("%02d.cs"):format(i * 7 % 23)
+      if i % 3 == 0 then
+        vim.uv.fs_symlink(dir .. "/nowhere", dir .. "/" .. name)
+      else
+        touch(name)
+      end
+    end
+    touch("Sub/X.cs")
+    local names = vim.tbl_map(function(node)
+      return node.name
+    end, (build("App.csproj")))
+    assert.are.equal("Sub", names[1])
+    local sorted = vim.deepcopy(names)
+    table.sort(sorted, function(a, b)
+      return a ~= b and (a == "Sub" or (b ~= "Sub" and a < b))
+    end)
+    assert.are.same(sorted, names)
+    assert.are.equal(21, #names)
+  end)
+
   it("makes nodes whose id says the project and the path", function()
     touch("Api/Y.cs")
     assert.are.same({

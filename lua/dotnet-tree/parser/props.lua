@@ -8,7 +8,7 @@
 -- with the same upward walk and the same stopping rule cpm.lua already uses
 -- for `Directory.Packages.props`.
 --
--- One `Import` is followed: the
+-- For these properties one `Import` is followed: the
 -- `$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', ...))` that a
 -- `src/Directory.Build.props` uses to chain to the repository-root one (#30),
 -- with the file name quoted or bare. cpm.lua follows the same import for
@@ -18,10 +18,11 @@
 -- rules between `src/` and `tests/`: there the nearest file names no framework
 -- at all, it imports the file that does.
 --
--- It is still not MSBuild evaluation. No other `Import` is followed, a
--- property defined further up than the chain reaches is not seen, and a
--- framework written as `$(DefaultTfm)` stays unknown rather than being guessed
--- at.
+-- It is still not MSBuild evaluation. A property set in another import, or
+-- further up than the chain reaches, is not seen, and a framework written as
+-- `$(DefaultTfm)` stays unknown rather than being guessed at. The other imports
+-- are read for one question only: whether they may add F# sources to a project
+-- (`M.may_add_sources`).
 
 local snapshot = require("dotnet-tree.snapshot")
 local xml = require("dotnet-tree.parser.xml")
@@ -36,6 +37,14 @@ function M.invalidate(path)
   else
     cache = {}
   end
+end
+
+--- Whether `path`, a props file or another that a project imports, was read:
+--- the tree may depend on what it says.
+---@param path string
+---@return boolean
+function M.was_read(path)
+  return cache[vim.fs.normalize(path)] ~= nil
 end
 
 -- The nearest `filename` at or above `start_dir`, or nil. Stops at `stop_dir`
@@ -168,8 +177,52 @@ function M.property(root, name)
   return value
 end
 
--- One props file, parsed once per (path, stamp): the frameworks it names and
--- whether it chains upward.
+--- Whether a file has F# projects include files they do not name, or may, as
+--- when it says so under a Condition.
+---@param root table parsed XML
+---@return boolean
+function M.turns_on_sources(root)
+  for _, name in ipairs({ "EnableDefaultCompileItems", "EnableDefaultNoneItems" }) do
+    for _, node in ipairs(xml.find_all(root, name)) do
+      if node.text:lower() ~= "false" then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+--- The `<Import>`s of a file: the path of each as written, false for one that
+--- comes from an SDK.
+---@param root table parsed XML
+---@return (string|false)[]
+function M.imports(root)
+  local imports = {}
+  for _, node in ipairs(xml.find_all(root, "Import")) do
+    local project = xml.attr_ci(node.attrs, "Project")
+    table.insert(imports, not xml.attr_ci(node.attrs, "Sdk") and project or false)
+  end
+  return imports
+end
+
+-- Whether a file may add F# sources to the projects importing it
+local function adds_sources(root)
+  if M.turns_on_sources(root) then
+    return true
+  end
+  for _, group in ipairs(xml.find_all(root, "ItemGroup")) do
+    for _, item in ipairs(group.children) do
+      local include = xml.attr_ci(item.attrs, "Include")
+      if include and (item.tag:find("^Compile") or include:lower():find("%.fs") or include:find("%*$")) then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+-- One props file, parsed once per (path, stamp): the frameworks it names,
+-- whether it chains upward, and what matters to an F# project.
 local function read_props(path)
   local stamp = snapshot.stamp(path)
   if not stamp then
@@ -189,6 +242,8 @@ local function read_props(path)
       frameworks = M.frameworks(root),
       root_namespace = M.property(root, "RootNamespace"),
       imports_above = imports_file_above(root),
+      adds_sources = adds_sources(root),
+      imports = M.imports(root),
     }
     cache[path] = cached
   end
@@ -271,6 +326,60 @@ function M.inherited_root_namespace(dir)
     path = above ~= dir_of_file and M.find_up(above, "Directory.Build.props") or nil
   end
   return nil, table.concat(stamp, "|")
+end
+
+-- The file `import` names, written in a file in `dir`; false when there is
+-- none, nil when it cannot be told.
+local function imported_file(import, dir, project_dir)
+  if not import then
+    return nil
+  end
+  local above = import:match("^%s*%$%(%[MSBuild%]::GetPathOfFileAbove%s*%(%s*['\"]?([^'\",%)%$]+)")
+  if above then
+    local parent = vim.fs.dirname(dir)
+    return parent ~= dir and M.find_up(parent, vim.trim(above)) or false
+  end
+  local path = import:gsub("\\", "/")
+  for name, value in pairs({ MSBuildThisFileDirectory = dir .. "/", MSBuildProjectDirectory = project_dir }) do
+    path = path:gsub("%$%(" .. name .. "%)", (value:gsub("%%", "%%%%")))
+  end
+  if path:find("[$@%%]%(") or path:find("[*?]") then
+    return nil
+  end
+  if not path:match("^/") and not path:match("^%a:/") then
+    path = dir .. "/" .. path
+  end
+  return vim.fs.normalize(path)
+end
+
+--- Whether some file the F# project in `dir` imports, or MSBuild does for it
+--- (`Directory.Build.props` and `.targets`), may include source files the
+--- project does not name. True also when that cannot be told.
+---@param dir string the project directory
+---@param imports (string|false)[] those of the project file, as M.imports gives them
+---@return boolean
+function M.may_add_sources(dir, imports)
+  local seen = {}
+  local function any(list, from)
+    for _, import in ipairs(list) do
+      local path = imported_file(import, from, dir)
+      if path == nil then
+        return true
+      elseif path and not seen[path] then
+        seen[path] = true
+        local entry = read_props(path)
+        if entry and (entry.adds_sources or any(entry.imports, vim.fs.dirname(path))) then
+          return true
+        end
+      end
+    end
+    return false
+  end
+  local implied = {}
+  for _, name in ipairs({ "Directory.Build.props", "Directory.Build.targets" }) do
+    table.insert(implied, M.find_up(dir, name))
+  end
+  return any(implied, dir) or any(imports, dir)
 end
 
 return M

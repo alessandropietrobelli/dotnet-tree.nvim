@@ -44,6 +44,11 @@ mappings may land in a minor release; they will always be listed here.
 - Renaming, moving or deleting a file or folder that other projects of the
   solution link says which ones, as their project files are not rewritten
   ([#54](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/54))
+- F# projects list their files in compile order, the order of the
+  `<Compile Include>` items, instead of by name; a folder is where its first
+  compiled file is, and files that are not compiled follow. `.fs` and `.fsi`
+  files on disk that the project does not list are dimmed
+  ([#58](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/58))
 
 ### Fixed
 
@@ -59,6 +64,10 @@ mappings may land in a minor release; they will always be listed here.
   `:checkhealth` say so: they said 0.9, where the tree could not open. On 0.10
   itself, commands that open a terminal without a folder of their own, such as
   `dotnet add package`, run instead of failing with `E475`
+- `n` in an F# project creates a `.fs` module, class or interface, and says to
+  list it in the `.fsproj`; it used to create a C# file
+  ([#58](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/58))
+- Symlinks are listed among the files by name; they could end up anywhere
 
 ## [0.4.1] - 2026-12-26
 

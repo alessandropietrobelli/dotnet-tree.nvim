@@ -2,11 +2,13 @@
 --
 -- `M.build` runs in stages: `scan` reads the project directory into plain
 -- entries, `mark_excluded` marks those the project leaves out, `add_links`
--- adds the files it links from elsewhere, `order` sorts them, and `to_nodes`
--- makes them nodes. What changes which files are listed, or how, is a stage of
--- its own between `scan` and `to_nodes`, working on entries: node ids and
--- `extra` are only decided in `to_nodes`.
+-- adds the files it links from elsewhere, `place` finds where an F# project
+-- compiles each, `order` sorts them, and `to_nodes` makes them nodes. What
+-- changes which files are listed, or how, is a stage of its own between `scan`
+-- and `to_nodes`, working on entries: node ids and `extra` are only decided in
+-- `to_nodes`.
 local items_parser = require("dotnet-tree.parser.items")
+local props = require("dotnet-tree.parser.props")
 local snapshot = require("dotnet-tree.snapshot")
 
 local M = {}
@@ -48,6 +50,8 @@ end
 ---@field excluded boolean|nil on disk, but left out of the project
 ---@field link string|nil its place in the project, when that is not where it is on disk
 ---@field missing boolean|nil a linked file that is not on disk
+---@field at integer|nil in an F# project, its place in the compile order; of a folder, that of its first file
+---@field at_path string|nil what sorts the entries at one place
 
 --- What is on disk under `dir`, in no particular order. Every directory read
 --- is appended to `dirs`.
@@ -95,14 +99,16 @@ end
 --- Mark the files the project leaves out, and the folders holding nothing else.
 ---@param entries DotnetTreeEntry[]
 ---@param csproj table
+---@param place_of (fun(path: string): integer|nil)|nil see items.compile_order
+---@param sources_listed boolean see items.is_excluded
 ---@return boolean all whether every entry is left out, and there is one
-local function mark_excluded(entries, csproj)
+local function mark_excluded(entries, csproj, place_of, sources_listed)
   local all = #entries > 0
   for _, entry in ipairs(entries) do
     if entry.children then
-      entry.excluded = mark_excluded(entry.children, csproj) or nil
-    else
-      entry.excluded = items_parser.is_excluded(csproj.items, csproj.dir, entry.path) or nil
+      entry.excluded = mark_excluded(entry.children, csproj, place_of, sources_listed) or nil
+    elseif not (place_of and place_of(entry.path)) then
+      entry.excluded = items_parser.is_excluded(csproj.items, csproj.dir, entry.path, sources_listed) or nil
     end
     all = all and entry.excluded == true
   end
@@ -232,15 +238,58 @@ local function add_links(entries, csproj, dirs, walk)
   end
 end
 
---- Sort every level in place: directories first, then by name.
+--- Give each compiled file its place in the compile order, and each folder
+--- that of its first one: a folder shows once, also when the project compiles
+--- others between its files.
+---@param entries DotnetTreeEntry[]
+---@param place_of fun(path: string): integer|nil
+local function place(entries, place_of)
+  for _, entry in ipairs(entries) do
+    if entry.type == "directory" then
+      place(entry.children, place_of)
+      for _, child in ipairs(entry.children) do
+        local earlier = child.at
+          and (not entry.at or child.at < entry.at or (child.at == entry.at and child.at_path < entry.at_path))
+        if earlier then
+          entry.at, entry.at_path = child.at, child.at_path
+        end
+      end
+    else
+      entry.at = place_of(entry.path)
+      -- MSBuild sorts what one pattern matches by path, comparing upper case
+      entry.at_path = entry.at and entry.path:upper()
+    end
+  end
+end
+
+-- Compiled files in their order, then directories, then by name. Every two
+-- entries compare one way or the other, as table.sort needs: names that differ
+-- in case, or two files linked at one place, are told apart by the rest.
+local function comes_before(a, b)
+  if a.at ~= b.at then
+    return a.at ~= nil and (b.at == nil or a.at < b.at)
+  elseif a.at and a.at_path ~= b.at_path then
+    return a.at_path < b.at_path
+  end
+  local a_dir, b_dir = a.type == "directory", b.type == "directory"
+  if a_dir ~= b_dir then
+    return a_dir
+  end
+  local a_name, b_name = a.name:lower(), b.name:lower()
+  if a_name ~= b_name then
+    return a_name < b_name
+  elseif a.name ~= b.name then
+    return a.name < b.name
+  elseif a.path ~= b.path then
+    return (a.path or "") < (b.path or "")
+  end
+  return (a.link or "") < (b.link or "")
+end
+
+--- Sort every level in place.
 ---@param entries DotnetTreeEntry[]
 local function order(entries)
-  table.sort(entries, function(a, b)
-    if a.type ~= b.type then
-      return a.type == "directory"
-    end
-    return a.name:lower() < b.name:lower()
-  end)
+  table.sort(entries, comes_before)
   for _, entry in ipairs(entries) do
     if entry.children then
       order(entry.children)
@@ -287,11 +336,16 @@ function M.build(proj, csproj, walk)
   local dirs = {}
   local entries = scan(csproj.dir, dirs, walk)
   local items = csproj.items
-  if items and items.removes then
-    mark_excluded(entries, csproj)
+  local place_of = items and items.fsharp and items_parser.compile_order(items) or nil
+  local sources_listed = items ~= nil and items.lists_sources and not props.may_add_sources(csproj.dir, items.imports)
+  if items and (items.removes or sources_listed) then
+    mark_excluded(entries, csproj, place_of, sources_listed)
   end
   if items and items.links then
     add_links(entries, csproj, dirs, walk)
+  end
+  if place_of then
+    place(entries, place_of)
   end
   order(entries)
   -- The project file is the project node itself
