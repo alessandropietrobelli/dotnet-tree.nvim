@@ -4,6 +4,8 @@
 
 describe("namespaces after a move", function()
   local commands, batches, saved, dir, asked, answer, messages, input, broken, before_callback
+  -- Moves and timers under way, and how long `settle` waits for them
+  local busy, limit
 
   local function stub(tbl, key, value)
     table.insert(saved, { tbl = tbl, key = key, value = tbl[key] })
@@ -47,10 +49,11 @@ describe("namespaces after a move", function()
     }
   end
 
-  -- Every timer of a batch is due well within this
+  -- Until every move has called back and no timer of a batch is left, however
+  -- slow the machine is
   local function settle()
-    vim.wait(150, function()
-      return false
+    vim.wait(limit, function()
+      return busy == 0
     end, 2)
   end
 
@@ -82,6 +85,7 @@ describe("namespaces after a move", function()
 
   before_each(function()
     saved, asked, answer, messages, broken, before_callback = {}, {}, 1, {}, {}, nil
+    busy, limit = 0, 10000
     dir = vim.fn.tempname()
     vim.fn.mkdir(dir, "p")
     dir = vim.uv.fs_realpath(dir)
@@ -101,15 +105,17 @@ describe("namespaces after a move", function()
           return
         end
         vim.fn.mkdir(vim.fn.fnamemodify(dest, ":h"), "p")
+        busy = busy + 1
         vim.uv.fs_rename(src, dest, function(err)
-          if not err then
-            vim.schedule(function()
+          vim.schedule(function()
+            busy = busy - 1
+            if not err then
               if before_callback then
                 before_callback(dest)
               end
               cb(src, dest)
-            end)
-          end
+            end
+          end)
         end)
       end,
       copy_node = function(src, dest, cb)
@@ -120,7 +126,15 @@ describe("namespaces after a move", function()
     package.loaded["dotnet-tree.commands"] = nil
     package.loaded["dotnet-tree.namespace_move"] = nil
     batches = require("dotnet-tree.namespace_move")
-    batches.TICK, batches.PATIENCE = 1, 40
+    batches.TICK, batches.PATIENCE = 1, 5000
+    local defer_fn = vim.defer_fn
+    stub(vim, "defer_fn", function(fn, ms)
+      busy = busy + 1
+      return defer_fn(function()
+        busy = busy - 1
+        fn()
+      end, ms)
+    end)
     stub(vim.ui, "input", function(_, on_confirm)
       on_confirm(input)
     end)
@@ -353,6 +367,7 @@ describe("namespaces after a move", function()
   it("asks once, about the files that moved, when a move fails without a word", function()
     write("Api/Models/Item.cs", "namespace Api.Models;\n")
     broken["Item.cs"] = true
+    batches.PATIENCE = 200
     paste({ "Api/Models/Item.cs", "Api/Models/Order.cs" }, "Api/Domain")
     assert.are.equal(1, #asked)
     assert.matches("of Order.cs:", asked[1], 1, true)
@@ -378,6 +393,7 @@ describe("namespaces after a move", function()
   end)
 
   it("says so when a move calls back after it stopped waiting", function()
+    batches.PATIENCE = 40
     local batch = batches.batch()
     local moved = batch:add(dir .. "/Api/Models/Order.cs")
     batch:close()
@@ -406,6 +422,7 @@ describe("namespaces after a move", function()
   end)
 
   it("waits for neo-tree's own prompt to close, however long it is open", function()
+    limit = 150
     local buf = vim.api.nvim_create_buf(false, true)
     vim.bo[buf].buftype = "prompt"
     vim.bo[buf].filetype = "neo-tree-popup"
@@ -417,6 +434,7 @@ describe("namespaces after a move", function()
     settle()
     assert.are.same({}, asked)
     vim.api.nvim_win_close(win, true)
+    limit = 10000
     settle()
     assert.are.equal(1, #asked)
   end)
