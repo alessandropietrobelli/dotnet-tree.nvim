@@ -242,6 +242,24 @@ function M.close_node(state)
   cc.close_node(state)
 end
 
+--- Show or hide the files nested under the one under the cursor (#86). On a
+--- nested file, hide it with its siblings and go to their parent.
+function M.toggle_nested(state)
+  local node = state.tree and state.tree:get_node()
+  if not node then
+    return
+  end
+  if node.extra and node.extra.nested then
+    return M.toggle_node(state)
+  end
+  local parent_id = node:get_parent_id()
+  local parent = parent_id and state.tree:get_node(parent_id)
+  if parent and parent.extra and parent.extra.nested then
+    return M.close_node(state)
+  end
+  warn(("no files are nested under %s"):format(node.name))
+end
+
 function M.close_all_nodes(state)
   reveal.forget(state)
   cc.close_all_nodes(state)

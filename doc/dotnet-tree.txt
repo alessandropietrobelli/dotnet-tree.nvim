@@ -255,8 +255,9 @@ Related files show under one of them:
   X.cshtml           X.cshtml.cs, X.cshtml.css
   X.resx             X.Designer.cs
 
-The parent is still a file: `<cr>` opens it, and `<space>` shows and hides what
-is under it. While hidden, the diagnostics of those files show on the parent
+The parent is still a file: `<cr>` opens it, and `,n` or `<space>` shows and
+hides what is under it; on a nested file, `,n` hides it and goes to the parent.
+LazyVim unmaps `<space>` in neo-tree, so there it is `,n`. While hidden, the diagnostics of those files show on the parent
 next to its own, and so does their git status when it has none. `reveal` and
 `follow_current_file` expand the parent as they do a folder.
 
@@ -669,6 +670,8 @@ Files and folders (|dotnet-tree-file-operations|):
   ,w                     watch (run / test / build)  -> terminal
   ,l                     choose the launch profile for ,r, ,d and ,w -> run
                          (|dotnet-tree-launch-profile|)
+  ,n                     show / hide the files nested under this one
+                         (|dotnet-tree-nesting|)
 
 The keys of 0.3 and earlier can be mapped back in the source's options: >lua
 

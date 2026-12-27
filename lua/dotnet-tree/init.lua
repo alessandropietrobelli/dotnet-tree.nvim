@@ -58,6 +58,8 @@ M.default_config = {
       [",t"] = { "test", desc = "[.NET] test project" },
       [",w"] = { "watch", desc = "[.NET] watch run/test/build" },
       [",l"] = { "choose_launch_profile", desc = "[.NET] choose launch profile" },
+      -- `<space>` does it too, where it is not the leader: LazyVim unmaps it
+      [",n"] = { "toggle_nested", desc = "[.NET] show/hide nested files" },
     },
   },
   renderers = {

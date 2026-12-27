@@ -51,8 +51,9 @@ This source renders that graph.
 - **Related files nested** under the one they belong to: `appsettings.*.json` under
   `appsettings.json`, `.razor.cs`, `.razor.css` and `.razor.js` under the `.razor`, `.cshtml.cs` and
   `.cshtml.css` under the `.cshtml`, `.Designer.cs` under the `.resx`. `<cr>` opens the parent,
-  `<space>` expands it, and while collapsed it shows the diagnostics of what it hides, and its git
-  status when it has none of its own. Add your own rules, or turn it off, with [`nesting`](#configuration)
+  `,n` or `<space>` expands it, and while collapsed it shows the diagnostics of what it hides, and its
+  git status when it has none of its own. Add your own rules, or turn it off, with
+  [`nesting`](#configuration)
 - **LSP diagnostics** and **git status** propagated onto tree nodes — with a language server
   configured for background analysis over the whole solution (for example roslyn.nvim's
   `dotnet_analyzer_diagnostics_scope = "fullSolution"`), markers appear on files you have not
@@ -162,16 +163,22 @@ Then open it with `:Neotree dotnet-tree reveal`.
 ### Optional: make it the default source in .NET repositories
 
 This is the setup the author uses — the .NET tree takes over automatically when the working
-directory contains a solution, and a winbar lets you flip back to files:
+directory contains a solution or projects, and a winbar lets you flip back to files:
 
 ```lua
 {
   "nvim-neo-tree/neo-tree.nvim",
   opts = function(_, opts)
     local cwd = vim.fn.getcwd()
-    local has_sln = #vim.fn.globpath(cwd, "*.sln", false, true) > 0
-      or #vim.fn.globpath(cwd, "*.slnx", false, true) > 0
-    if not has_sln then
+    local function has(pattern)
+      return #vim.fn.globpath(cwd, pattern, false, true) > 0
+    end
+    local is_dotnet = has("*.sln") or has("*.slnx")
+    -- Without a solution the tree shows the projects: look for one up to two directories down
+    if not is_dotnet and cwd ~= vim.uv.os_homedir() then
+      is_dotnet = has("*.??proj") or has("*/*.??proj") or has("*/*/*.??proj")
+    end
+    if not is_dotnet then
       return
     end
 
@@ -226,7 +233,7 @@ work as everywhere else.
 | Key | Action |
 |---|---|
 | `<cr>` / `o` / double-click | open node |
-| `<space>` | toggle node, also a file with others nested under it |
+| `<space>` | toggle node, also a file with others nested under it. LazyVim unmaps it: use `,n` for those |
 | `R` | refresh tree |
 | `z` / `Z` | close all / expand all |
 | `?` | show help |
@@ -250,6 +257,7 @@ work as everywhere else.
 | `,t` | test project — in a terminal split |
 | `,w` | watch (run / test / build) — in a terminal split |
 | `,l` | choose the launch profile `,r`, `,d` and `,w` → run use, when the project has several |
+| `,n` | show / hide the files nested under this one; on a nested file, hide them and go to the parent |
 
 `d`, `y` and `x` also take a selection, as long as it holds only files and folders of projects:
 packages, references, projects and solution items go one at a time.
