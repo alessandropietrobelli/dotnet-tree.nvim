@@ -52,9 +52,11 @@ mappings may land in a minor release; they will always be listed here.
 - Related files are nested under the one they belong to: `appsettings.*.json`
   under `appsettings.json`, `.razor.cs`, `.razor.css` and `.razor.js` under the
   `.razor`, `.cshtml.cs` and `.cshtml.css` under the `.cshtml`, `.Designer.cs`
-  under the `.resx`. `<space>` expands the parent. The new `nesting` option
-  turns it off, or adds rules in the shape of neo-tree's `nesting_rules`
-  ([#55](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/55))
+  under the `.resx`. `,n` or `<space>` expands the parent: LazyVim unmaps
+  `<space>`. The new `nesting` option turns it off, or adds rules in the shape of
+  neo-tree's `nesting_rules`
+  ([#55](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/55),
+  [#86](https://github.com/alessandropietrobelli/dotnet-tree.nvim/issues/86))
 - Moving `.cs` files to another folder, with `m` or by cut and paste, or moving
   or renaming a folder that holds some, offers to update their namespace to the
   one of the new folder. It asks once for the whole operation. A file whose

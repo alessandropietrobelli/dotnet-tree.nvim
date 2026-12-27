@@ -464,6 +464,44 @@ describe("nested files in neo-tree", function()
     assert.is_nil(line("Main.razor.cs"))
   end)
 
+  it("show and hide with ,n where <space> is the leader, as in LazyVim", function()
+    open({ window = { mappings = { ["<space>"] = "none" } } })
+    cursor_on("Main.razor")
+    press("<space>")
+    assert.is_nil(line("Main.razor.cs"), "<space> is not mapped")
+    cursor_on("Main.razor")
+    press(",n")
+    assert.is_not_nil(line("Main.razor.cs"))
+    press(",n")
+    assert.is_nil(line("Main.razor.cs"))
+    press(",n")
+    cursor_on("Main.razor.cs")
+    press(",n")
+    assert.is_nil(line("Main.razor.cs"))
+    assert.are.equal(id(MAIN), state.tree:get_node():get_id())
+  end)
+
+  it("are what ,n is about: elsewhere it says so and changes nothing", function()
+    open()
+    local notify, messages = vim.notify, {}
+    vim.notify = function(message)
+      table.insert(messages, message)
+    end
+    local ok, err = pcall(function()
+      for _, name in ipairs({ "Other.cs", "Pages" }) do
+        cursor_on(name)
+        press(",n")
+      end
+    end)
+    vim.notify = notify
+    assert.is_true(ok, err)
+    assert.are.same({
+      "[dotnet-tree] no files are nested under Other.cs",
+      "[dotnet-tree] no files are nested under Pages",
+    }, messages)
+    assert.is_not_nil(line("Other.cs"), "the folder is still open")
+  end)
+
   it("are not nested when the option is off, nor by neo-tree's own rules", function()
     local rules = { cs = { "razor" }, ["*.razor"] = { pattern = "^Other%.cs$", files = { "Main*" } } }
     open({ nesting_rules = rules, ["dotnet-tree"] = { nesting = { enabled = false } } })
